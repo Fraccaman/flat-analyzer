@@ -72,7 +72,7 @@ def test_active_ignores_failed_runs_and_failed_labels(store):
     store.record_search(r1, "lugano", "ok", 1)
     store.record_search(r1, "paradiso", "ok", 1)
     store.finish_run(r1, "ok", 2, [])
-    # partial run: paradiso blocked -> its listings stay active
+    # partial run: paradiso blocked -> delisted at once (not found by the latest run)
     r2 = store.start_run()
     store.record(r2, [mk(1, 1000, "lugano")], seen_at="2026-11-02T00:00:00")
     store.record_search(r2, "lugano", "ok", 1)
@@ -84,7 +84,28 @@ def test_active_ignores_failed_runs_and_failed_labels(store):
 
     df = store.load_frame().set_index("portal_id")
     assert df.loc["1", "active"]
-    assert df.loc["2", "active"]
+    assert not df.loc["2", "active"]
+    assert len(df) == 2  # delisted, not deleted
+
+
+def test_active_per_search_when_run_covers_a_subset(store):
+    # `flatprice scrape --portal flatfox` must not delist homegate listings
+    r1 = store.start_run()
+    store.record(r1, [mk(1, 1000, "lugano"), mk(2, 1000, "lugano")])
+    store.record_search(r1, "lugano", "ok", 2)
+    store.finish_run(r1, "ok", 2, [])
+    r2 = store.start_run()
+    store.record(r2, [mk(3, 1000, "flatfox-lugano")])
+    store.record_search(r2, "flatfox-lugano", "ok", 1)
+    store.finish_run(r2, "ok", 1, [])
+    r3 = store.start_run()
+    store.record(r3, [mk(1, 1000, "lugano")])
+    store.record_search(r3, "lugano", "ok", 1)
+    store.finish_run(r3, "ok", 1, [])
+
+    df = store.load_frame().set_index("portal_id")
+    assert df.loc["1", "active"] and df.loc["3", "active"]
+    assert not df.loc["2", "active"]
 
 
 def test_upsert_keeps_first_search_label(store):
@@ -278,58 +299,3 @@ def test_run_scrape_browser_failure_only_hits_browser_searches(tmp_path, monkeyp
     assert by["ff"]["status"] == "ok"
     assert by["hg1"]["status"] == by["hg2"]["status"] == "error"
     assert attempts == [1]  # launch failure remembered, not retried per search
-
-
-def _ok_run(store, listings, seen_at, labels=("lugano",)):
-    r = store.start_run(started_at=seen_at)
-    store.record(r, listings, seen_at=seen_at)
-    for label in labels:
-        store.record_search(r, label, "ok", sum(l.search == label for l in listings))
-    store.finish_run(r, "ok", len(listings), [], finished_at=seen_at)
-    return r
-
-
-def test_stale_listing_expires_while_its_search_keeps_failing(store):
-    _ok_run(store, [mk(1, 1000, "lugano"), mk(2, 1000, "paradiso")], "2026-11-01T00:00:00+00:00",
-            labels=("lugano", "paradiso"))
-    # paradiso is blocked for ten days: its last ok scrape still lists flat 2
-    for day in range(2, 12):
-        r = store.start_run()
-        store.record(r, [mk(1, 1000, "lugano")], seen_at=f"2026-11-{day:02d}T00:00:00+00:00")
-        store.record_search(r, "lugano", "ok", 1)
-        store.record_search(r, "paradiso", "blocked", 0, "captcha")
-        store.finish_run(r, "partial", 1, [])
-
-    assert store.load_frame().set_index("portal_id").loc["2", "active"]  # no cap: stays active
-    df = store.load_frame(max_unseen_days=7).set_index("portal_id")
-    assert df.loc["1", "active"] and not df.loc["2", "active"]
-    assert store.load_frame(max_unseen_days=14).set_index("portal_id").loc["2", "active"]
-
-
-def test_prune_expired(store):
-    _ok_run(store, [mk(1, 1000), mk(2, 1000), mk(3, 1000)], "2026-10-01T00:00:00+00:00")
-    _ok_run(store, [mk(1, 1000), mk(3, 1000)], "2026-10-20T00:00:00+00:00")
-    _ok_run(store, [mk(1, 1000)], "2026-11-10T00:00:00+00:00")
-    # 2: gone 40 days -> deleted; 3: gone 21 days -> kept (inactive); 1: active
-    assert store.prune_expired(30, dry_run=True) == ["homegate:2"]
-    assert len(store.load_frame()) == 3
-    assert store.prune_expired(30) == ["homegate:2"]
-    df = store.load_frame().set_index("portal_id")
-    assert sorted(df.index) == ["1", "3"]
-    assert df.loc["1", "active"] and not df.loc["3", "active"]
-    n_obs = store.conn.execute("SELECT COUNT(*) FROM observations WHERE listing_key = 'homegate:2'")
-    assert n_obs.fetchone()[0] == 0
-    assert store.prune_expired(30) == []
-
-
-def test_prune_is_relative_to_latest_scrape_and_keeps_active(store):
-    # only a seed so far: nothing to compare against, nothing deleted
-    r = store.start_run(started_at="2026-01-01T00:00:00+00:00", status="seed")
-    store.record(r, [mk(9, 1000)], seen_at="2026-01-01T00:00:00+00:00")
-    store.finish_run(r, "seed", 1, [])
-    assert store.prune_expired(1) == []
-    # a listing still seen by the latest scrape of its search is never deleted,
-    # however old its last_seen in the listings row looks
-    _ok_run(store, [mk(1, 1000)], "2026-02-01T00:00:00+00:00")
-    assert store.prune_expired(30) == ["homegate:9"]
-    assert store.prune_expired(0) == []
