@@ -81,3 +81,12 @@ quality:
   xportal_rent_tolerance: 0.03
   xportal_max_days: 3
   max_flagged_share: 0.30     # above this a run is "poisoned": listing fields are not updated, scrape exits 2
+
+# Delisted flats. A listing is active while it is seen in the latest ok scrape of
+# its search; if that search keeps failing, it still expires after
+# `max_unseen_days`. Inactive listings older than `delete_after_days` (relative
+# to the latest ok/partial run) are deleted with their history by `flatprice run`
+# and `flatprice prune`. Use null to disable either.
+retention:
+  max_unseen_days: 7
+  delete_after_days: 30

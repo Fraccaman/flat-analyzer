@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 
 import yaml
 from pydantic import BaseModel, Field
@@ -50,6 +51,19 @@ class QualityConfig(BaseModel):
     max_flagged_share: float = 0.30
 
 
+class RetentionConfig(BaseModel):
+    """When a delisted flat stops counting as active, and when it is deleted."""
+
+    # A listing not seen for this many days before the latest ok/partial run is
+    # inactive even if its search has not completed since (blocked portal).
+    # None disables the cap.
+    max_unseen_days: Optional[float] = 7.0
+    # Inactive listings last seen more than this many days before the latest
+    # ok/partial run are deleted (with their observations) by `flatprice run`
+    # and `flatprice prune`. None disables deletion.
+    delete_after_days: Optional[float] = 30.0
+
+
 class Config(BaseModel):
     db_path: Path = Path("data/flatprice.db")
     dist_dir: Path = Path("dist")
@@ -58,6 +72,7 @@ class Config(BaseModel):
     tax_profile: TaxProfileConfig = Field(default_factory=TaxProfileConfig)
     scoring: ScoringConfig = Field(default_factory=ScoringConfig)
     quality: QualityConfig = Field(default_factory=QualityConfig)
+    retention: RetentionConfig = Field(default_factory=RetentionConfig)
 
 
 def load_config(path: str | Path = "config.yaml") -> Config:

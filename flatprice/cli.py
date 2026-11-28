@@ -56,7 +56,7 @@ def cmd_quality(cfg: Config, args) -> int:
     store = Store(cfg.db_path)
     try:
         report = quality.apply(store, cfg.quality)
-        frame = store.load_frame()
+        frame = store.load_frame(cfg.retention.max_unseen_days)
     finally:
         store.close()
     counts = None
@@ -89,7 +89,7 @@ def _analyze(cfg: Config, include_inactive: bool = False):
 
     store = Store(cfg.db_path)
     try:
-        frame = store.load_frame()
+        frame = store.load_frame(cfg.retention.max_unseen_days)
     finally:
         store.close()
     if frame.empty:
@@ -120,17 +120,39 @@ def cmd_build(cfg: Config, args) -> int:
     return 0
 
 
+def _prune(store, days, dry_run: bool = False) -> None:
+    if days is None:
+        return
+    keys = store.prune_expired(days, dry_run=dry_run)
+    verb = "would delete" if dry_run else "deleted"
+    _log(f"{verb} {len(keys)} listings not seen for more than {days:g} days")
+    if dry_run and keys:
+        print("\n".join(keys))
+
+
+def cmd_prune(cfg: Config, args) -> int:
+    """Delete listings that have been off the market for a while."""
+    from flatprice.store import Store
+
+    days = args.days if args.days is not None else cfg.retention.delete_after_days
+    if days is None:
+        _log("retention.delete_after_days is null: nothing to do (pass --days)")
+    with Store(cfg.db_path) as store:
+        _prune(store, days, dry_run=args.dry_run)
+    return 0
+
+
 def cmd_run(cfg: Config, args) -> int:
+    from flatprice.store import Store
+
     rc = cmd_scrape(cfg, args)
     if rc != 0:
         _log("scrape failed; not rebuilding site")
         return rc
     rc = cmd_build(cfg, args)
-    from flatprice.store import Store
-
-    store = Store(cfg.db_path)
-    store.vacuum()
-    store.close()
+    with Store(cfg.db_path) as store:
+        _prune(store, cfg.retention.delete_after_days)
+        store.vacuum()
     return rc
 
 
@@ -172,6 +194,9 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("quality", help="recompute data-quality flags (perturbed portal data) and report")
     p.add_argument("--all", action="store_true", help="count delisted flats too")
     p.add_argument("--show", action="store_true", help="list listings whose latest data is flagged")
+    p = sub.add_parser("prune", help="delete listings off the market for longer than retention.delete_after_days")
+    p.add_argument("--days", type=float, help="override retention.delete_after_days")
+    p.add_argument("--dry-run", action="store_true", help="only list what would be deleted")
     p = sub.add_parser("serve", help="serve the built site locally")
     p.add_argument("--port", type=int, default=8000)
 
@@ -180,6 +205,7 @@ def main(argv: list[str] | None = None) -> None:
     handlers = {
         "scrape": cmd_scrape, "seed": cmd_seed, "analyze": cmd_analyze,
         "build": cmd_build, "run": cmd_run, "serve": cmd_serve, "quality": cmd_quality,
+        "prune": cmd_prune,
     }
     sys.exit(handlers[args.command](cfg, args))
 

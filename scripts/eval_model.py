@@ -35,7 +35,7 @@ def load_frame(config_path: str):
     cfg = load_config(config_path)
     store = Store(cfg.db_path)
     try:
-        frame = store.load_frame()
+        frame = store.load_frame(cfg.retention.max_unseen_days)
     finally:
         store.close()
     df = geo.assign_area(geo.assign_municipality(clean(frame)))

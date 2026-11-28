@@ -31,6 +31,7 @@ config.yaml searches ─► portals/<portal>.py ─► SQLite (runs, listings, o
 - **Verdict** (on the shrunk deal including your tax, `deal_pct_adj_eff`): Great ≤ −20% *and* at least 80% chance below fair (otherwise Good); Good −20…−8%; Fair ±8%; Pricey +8…+20%; Overpriced > +20%. The headline saving is the shrunk one, fair × (1 − e^{k · ln(eff / fair)}). The tooltip shows the raw saving, the model range and the number of comparables.
 - **Tax**: in Ticino, income and wealth tax equal the cantonal base tax × (cantonal coefficient + the municipality's *moltiplicatore*). `tax_delta_month` is your monthly tax difference compared with a reference municipality (Lugano by default). `effective_rent` = rent + tax delta.
 - **History**: days on market and price drops since the flat was first seen.
+- **Expired listings**: a flat is *active* while the latest successful scrape of its search still lists it; only active flats are modelled and published. If its search keeps failing (e.g. homegate blocked), it still expires once it has not been seen for `retention.max_unseen_days` (7) before the latest ok/partial run. `flatprice run` then deletes inactive flats last seen more than `retention.delete_after_days` (30) before the latest ok/partial run, with their observations; `flatprice prune [--days N] [--dry-run]` does the same on demand. Both are measured from the latest real scrape, not the clock, so a scraper that is down for weeks does not wipe the history.
 - **Score**: a weighted mix of the components' percentiles. *Value* is the shrunk deal on the plain rent; the tax effect has its own *Tax* component, so it is not counted twice. A component that is the same for every listing (for example, price drops before any history exists) is dropped and the other weights are renormalised. The site recomputes the tax, effective rent, shrunk deal, chance below fair, verdict and score in the browser when you change your tax profile or the weights. `web/score.js` and `web/deal.js` mirror `flatprice/analysis/score.py`, and `tests/js/parity.test.mjs` checks that they agree.
 - **Model check**: `uv run python scripts/eval_model.py` prints the cross-validated error of the old method and of each model variant.
 
@@ -45,7 +46,8 @@ uv run flatprice scrape --portal flatfox   # only Flatfox searches: plain HTTP, 
 uv run flatprice analyze --top 20
 uv run flatprice quality                # recompute data-quality flags and report (perturbed homegate data)
 uv run flatprice build && uv run flatprice serve   # http://127.0.0.1:8000
-uv run flatprice run                    # scrape + build + vacuum (daily job)
+uv run flatprice prune --dry-run        # list flats off the market > retention.delete_after_days
+uv run flatprice run                    # scrape + build + prune expired + vacuum (daily job)
 ```
 
 Edit `config.yaml` to change the searches, the default tax profile, or the scoring weights.

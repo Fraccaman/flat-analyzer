@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -283,8 +283,12 @@ class Store:
             self.conn.executemany("UPDATE runs SET n_flagged = ? WHERE id = ?",
                                   [(int(n), int(r)) for r, n in counts.items()])
 
-    def load_frame(self) -> pd.DataFrame:
+    def load_frame(self, max_unseen_days: Optional[float] = None) -> pd.DataFrame:
         """One row per listing with history-derived metrics.
+
+        `active` (see `_active_keys`): seen in the latest ok scrape of its search,
+        and, with `max_unseen_days`, seen at most that many days before the
+        latest ok/partial run.
 
         Flagged observations (flatprice.quality) are ignored for current values:
         rent comes from the latest unflagged observation, rooms / m2 / title
@@ -356,8 +360,8 @@ class Store:
             ["history", "history_rent"], default=None), index=df.index, dtype=object)
 
         # Active: seen in the latest ok/partial run that covered its search label
-        # (falls back to the latest ok/partial run overall).
-        active_keys = self._active_keys()
+        # (falls back to the latest ok/partial run overall), and not stale.
+        active_keys = self._active_keys(max_unseen_days)
         df["active"] = df["key"].isin(active_keys)
 
         for f in BOOL_FIELDS:
@@ -374,7 +378,48 @@ class Store:
         df["price_drop_pct"] = drop.where(drop > 0, 0.0).fillna(0.0).astype(float)
         return df.drop(columns=[c for c in df.columns if c.startswith("_")])
 
-    def _active_keys(self) -> set[str]:
+    def _latest_good_seen(self) -> Optional[datetime]:
+        """Time of the latest observation in an ok/partial run (None if none)."""
+        statuses = ",".join("?" * len(ACTIVE_STATUSES))
+        row = self.conn.execute(
+            f"SELECT MAX(o.seen_at) FROM observations o JOIN runs r ON r.id = o.run_id "
+            f"WHERE r.status IN ({statuses})", ACTIVE_STATUSES,
+        ).fetchone()
+        return datetime.fromisoformat(row[0]) if row and row[0] else None
+
+    def _seen_before(self, days: float) -> set[str]:
+        """Keys last seen more than `days` before the latest ok/partial run
+        (empty when there is no such run yet: nothing to compare against)."""
+        ref = self._latest_good_seen()
+        if ref is None:
+            return set()
+        cutoff = _iso(ref - timedelta(days=days))
+        return {r[0] for r in self.conn.execute(
+            "SELECT key FROM listings WHERE last_seen < ?", (cutoff,))}
+
+    def _active_keys(self, max_unseen_days: Optional[float] = None) -> set[str]:
+        keys = self._seen_in_latest()
+        if max_unseen_days is not None:
+            keys -= self._seen_before(max_unseen_days)
+        return keys
+
+    def prune_expired(self, delete_after_days: float, dry_run: bool = False) -> list[str]:
+        """Delete listings last seen more than `delete_after_days` before the
+        latest ok/partial run, with their observations. Returns the keys.
+
+        The reference is the latest real scrape, not the clock, so a scraper that
+        has been down for weeks does not wipe the history. A listing the latest
+        scrape of its search still lists is never deleted.
+        """
+        keys = sorted(self._seen_before(delete_after_days) - self._seen_in_latest())
+        if keys and not dry_run:
+            rows = [(k,) for k in keys]
+            with self.conn:
+                self.conn.executemany("DELETE FROM observations WHERE listing_key = ?", rows)
+                self.conn.executemany("DELETE FROM listings WHERE key = ?", rows)
+        return keys
+
+    def _seen_in_latest(self) -> set[str]:
         statuses = ",".join("?" * len(ACTIVE_STATUSES))
         rows = self.conn.execute(
             f"""
