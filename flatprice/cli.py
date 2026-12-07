@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import functools
 import http.server
 import socketserver
@@ -17,15 +18,17 @@ def _log(msg: str) -> None:
 
 
 def _select_searches(cfg: Config, args) -> Config:
-    """Restrict cfg.searches to `--portal` / `--search` (repeatable) if given."""
+    """Restrict cfg.searches to `--portal` / `--search` (repeatable) / `--offer` if given."""
     portals = {p.lower() for p in (getattr(args, "portal", None) or [])}
     labels = set(getattr(args, "search", None) or [])
-    if not portals and not labels:
+    offer = getattr(args, "offer", None)
+    if not portals and not labels and not offer:
         return cfg
     chosen = [s for s in cfg.searches
-              if (not portals or s.portal.lower() in portals) and (not labels or s.label in labels)]
+              if (not portals or s.portal.lower() in portals) and (not labels or s.label in labels)
+              and (not offer or s.offer_type == offer)]
     if not chosen:
-        raise SystemExit("no configured search matches --portal/--search")
+        raise SystemExit("no configured search matches --portal/--search/--offer")
     return cfg.model_copy(update={"searches": chosen})
 
 
@@ -66,7 +69,7 @@ def cmd_quality(cfg: Config, args) -> int:
     print(quality.format_report(report, counts, cfg.quality))
     if args.show:
         flagged = frame[frame["data_flag"].notna()] if not frame.empty else frame
-        cols = ["key", "rent_observed", "rent_gross", "rooms", "living_space_m2", "data_flag",
+        cols = ["key", "price_observed", "price", "rooms", "living_space_m2", "data_flag",
                 "data_suspect", "data_corrected"]
         with __import__("pandas").option_context("display.width", 200, "display.max_rows", 500):
             print(flagged[cols].to_string(index=False))
@@ -83,8 +86,7 @@ def cmd_seed(cfg: Config, args) -> int:
     return 0
 
 
-def _analyze(cfg: Config, include_inactive: bool = False):
-    from flatprice.analysis.pipeline import analyze
+def _load(cfg: Config):
     from flatprice.store import Store
 
     store = Store(cfg.db_path)
@@ -94,13 +96,21 @@ def _analyze(cfg: Config, include_inactive: bool = False):
         store.close()
     if frame.empty:
         raise SystemExit("No listings in database. Run `flatprice scrape` or `flatprice seed` first.")
-    return analyze(frame, cfg, active_only=not include_inactive)
+    return frame
+
+
+def _analyze(cfg: Config, include_inactive: bool = False, offer_type: str = "rent", frame=None):
+    from flatprice.analysis.pipeline import analyze
+
+    frame = _load(cfg) if frame is None else frame
+    return analyze(frame, cfg, active_only=not include_inactive, offer_type=offer_type)
 
 
 def cmd_analyze(cfg: Config, args) -> int:
-    df, info = _analyze(cfg, args.all)
-    cols = [c for c in ["score", "verdict", "rent_gross", "fair_rent", "rooms", "living_space_m2", "deal_pct",
-                        "deal_pct_adj_eff", "p_below_fair", "model_confidence", "listing_kind",
+    df, info = _analyze(cfg, args.all, "buy" if args.buy else "rent")
+    cols = [c for c in ["score", "verdict", "price", "fair_price", "rooms", "living_space_m2", "deal_pct",
+                        "deal_pct_adj_eff", "p_below_fair", "est_rent_month", "gross_yield_pct",
+                        "model_confidence", "listing_kind",
                         "tax_delta_month", "municipality", "url"] if c in df]
     top = df.sort_values("score", ascending=False, na_position="last").head(args.top)
     with __import__("pandas").option_context("display.width", 200, "display.max_colwidth", 60):
@@ -112,11 +122,30 @@ def cmd_analyze(cfg: Config, args) -> int:
 
 
 def cmd_build(cfg: Config, args) -> int:
+    """Build data.json (rentals) and data_buy.json (flats for sale).
+
+    An offer type without usable listings gets no data file (a stale one is
+    removed); the build fails only if neither has any.
+    """
+    from flatprice.offers import OFFER_TYPES, profile
     from flatprice.site.build import build_site
 
-    df, info = _analyze(cfg, args.all)
-    out = build_site(df, info, cfg, cfg.dist_dir)
-    _log(f"site built in {out} ({len(df)} listings)")
+    frame = _load(cfg)
+    results = {}
+    for offer in OFFER_TYPES:
+        try:
+            results[offer] = _analyze(cfg, args.all, offer, frame)
+        except ValueError as exc:
+            _log(f"{offer}: skipped ({exc})")
+    if not results:
+        raise SystemExit("No usable listings to build the site from.")
+    modes = list(results)
+    for offer in OFFER_TYPES:
+        if offer not in results:
+            (Path(cfg.dist_dir) / profile(offer).data_file).unlink(missing_ok=True)
+    for offer, (df, info) in results.items():
+        out = build_site(df, info, cfg, cfg.dist_dir, offer_type=offer, modes=modes)
+        _log(f"site built in {out} ({offer}: {len(df)} listings)")
     return 0
 
 
@@ -139,9 +168,23 @@ def cmd_serve(cfg: Config, args) -> int:
     if not (directory / "index.html").exists():
         raise SystemExit(f"{directory}/index.html missing. Run `flatprice build` first.")
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(directory))
-    with socketserver.TCPServer(("127.0.0.1", args.port), handler) as httpd:
-        _log(f"serving {directory} at http://127.0.0.1:{args.port}/")
-        httpd.serve_forever()
+
+    class Server(socketserver.TCPServer):
+        allow_reuse_address = True  # restart right after Ctrl+C (socket in TIME_WAIT)
+
+    try:
+        httpd = Server(("127.0.0.1", args.port), handler)
+    except OSError as exc:
+        if exc.errno in (errno.EADDRINUSE, errno.EACCES):
+            raise SystemExit(f"port {args.port} is in use (another `flatprice serve`?). "
+                             f"Stop it or pick another port: `just serve {args.port + 1}`.") from None
+        raise
+    with httpd:
+        _log(f"serving {directory} at http://127.0.0.1:{args.port}/ (Ctrl+C to stop)")
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass
     return 0
 
 
@@ -151,6 +194,8 @@ def main(argv: list[str] | None = None) -> None:
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add_selectors(p):
+        p.add_argument("--offer", choices=["rent", "buy"],
+                       help="only run searches for rentals or for flats for sale")
         p.add_argument("--portal", action="append", metavar="NAME",
                        help="only run searches of this portal (repeatable)")
         p.add_argument("--search", action="append", metavar="LABEL",
@@ -164,6 +209,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--top", type=int, default=25)
     p.add_argument("--csv", help="write the full scored table to this CSV")
     p.add_argument("--all", action="store_true", help="include delisted flats")
+    p.add_argument("--buy", action="store_true", help="flats for sale instead of rentals")
     p = sub.add_parser("build", help="analyze and build the static site")
     p.add_argument("--all", action="store_true", help="include delisted flats")
     p = sub.add_parser("run", help="scrape + build (daily job)")

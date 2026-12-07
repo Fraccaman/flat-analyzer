@@ -21,15 +21,15 @@ different rooms, or its latest data flagged by flatprice.quality), the
 canonical row takes Flatfox's rent, rooms, m² and title, and gets
 ``data_corrected = "flatfox"`` and ``data_suspect = False``. The canonical row gets:
 
-- ``sources``: [{portal, key, url, rent_gross, active[, flag]}] for every member,
-  canonical first then by rent; rent_gross is the price the ad currently shows
-  (``rent_observed`` when present) and ``flag`` its data-quality flag, if any;
+- ``sources``: [{portal, key, url, price, active[, flag]}] for every member,
+  canonical first then by rent; price is the price the ad currently shows
+  (``price_observed`` when present) and ``flag`` its data-quality flag, if any;
 - ``n_sources``: number of members;
 - ``first_seen``: the earliest, ``last_seen``: the latest;
 - ``days_on_market``: the maximum; ``price_drop_pct``: the canonical row's;
 - ``active``: any member active.
 
-Same-portal duplicates are left alone (fair_rent.dup_groups keeps them in one
+Same-portal duplicates are left alone (fair_price.dup_groups keeps them in one
 CV fold and out of each other's comparables).
 """
 
@@ -43,15 +43,15 @@ import pandas as pd
 
 MAX_DIST_M = 40.0
 M2_TOL = 0.05
-RENT_TOL = 0.03
+PRICE_TOL = 0.03
 PORTAL_PRIORITY = {"homegate": 0, "flatfox": 1}
 TRUSTED_PORTALS = ("flatfox",)  # see flatprice.quality
 # Taken from the trusted copy when the canonical row disagrees with it.
-TRUSTED_FIELDS = ["rent_gross", "rent_net", "rooms", "living_space_m2", "title"]
+TRUSTED_FIELDS = ["price", "price_net", "rooms", "living_space_m2", "title"]
 
 # Fields counted for "more complete data" and filled from duplicates when missing.
 COMPLETENESS_FIELDS = [
-    "rent_gross", "rent_net", "rooms", "living_space_m2", "floor", "year_built",
+    "price", "price_net", "rooms", "living_space_m2", "floor", "year_built",
     "latitude", "longitude", "street", "image_url", "title",
     "has_balcony", "has_parking", "has_elevator", "pets_allowed",
 ]
@@ -150,8 +150,8 @@ def link_pairs(df: pd.DataFrame) -> list[tuple[int, int, str]]:
 
     lat, lon = _num(df, "latitude"), _num(df, "longitude")
     rooms, m2 = _num(df, "rooms"), _num(df, "living_space_m2")
-    rent = _num(df, "rent_gross")
-    ok = np.isfinite(lat) & np.isfinite(lon) & np.isfinite(rooms) & np.isfinite(rent)
+    price = _num(df, "price")
+    ok = np.isfinite(lat) & np.isfinite(lon) & np.isfinite(rooms) & np.isfinite(price)
     idx = np.flatnonzero(ok)
     if len(idx) < 2:
         return pairs
@@ -173,8 +173,8 @@ def link_pairs(df: pd.DataFrame) -> list[tuple[int, int, str]]:
             m2_ok = np.isnan(m2[cand])
         else:
             m2_ok = _within(m2[i], m2[cand], M2_TOL)
-        rent_ok = _within(rent[i], rent[cand], RENT_TOL)
-        for j in cand[close & same_rooms & m2_ok & rent_ok]:
+        price_ok = _within(price[i], price[cand], PRICE_TOL)
+        for j in cand[close & same_rooms & m2_ok & price_ok]:
             j = int(j)
             pair = (int(min(i, j)), int(max(i, j)))
             if pair in id_linked:
@@ -191,13 +191,13 @@ def _completeness(row: pd.Series) -> int:
 
 
 def disagrees(df: pd.DataFrame, i: int, j: int) -> bool:
-    """Row i vs trusted row j: data flagged / suspect, gross rent beyond RENT_TOL, or rooms differ."""
+    """Row i vs trusted row j: data flagged / suspect, gross rent beyond PRICE_TOL, or rooms differ."""
     if not _missing(df.at[i, "data_flag"] if "data_flag" in df.columns else None):
         return True
     if "data_suspect" in df.columns and _to_bool(df.at[i, "data_suspect"]):
         return True
-    a, b = _num(df, "rent_gross")[[i, j]]
-    if np.isfinite(a) and np.isfinite(b) and not _within(a, np.array([b]), RENT_TOL)[0]:
+    a, b = _num(df, "price")[[i, j]]
+    if np.isfinite(a) and np.isfinite(b) and not _within(a, np.array([b]), PRICE_TOL)[0]:
         return True
     ra, rb = _num(df, "rooms")[[i, j]]
     return bool(np.isfinite(ra) and np.isfinite(rb) and ra != rb)
@@ -212,7 +212,7 @@ def _correct_from_trusted(df: pd.DataFrame, c: int, members: list[int], portals:
             df.at[c, "data_corrected"] = "flatfox"
         return
     trusted = [i for i in members if portals.iat[i] in TRUSTED_PORTALS
-               and not _missing(df.at[i, "rent_gross"] if "rent_gross" in df.columns else None)]
+               and not _missing(df.at[i, "price"] if "price" in df.columns else None)]
     if not trusted:
         return
     t = trusted[0]
@@ -222,7 +222,7 @@ def _correct_from_trusted(df: pd.DataFrame, c: int, members: list[int], portals:
         if f not in df.columns:
             continue
         v = df.at[t, f]
-        if f in ("rent_gross", "rent_net") or not _missing(v):
+        if f in ("price", "price_net") or not _missing(v):
             df.at[c, f] = v
     df.at[c, "data_corrected"] = "flatfox"
     if "data_suspect" in df.columns:
@@ -253,16 +253,16 @@ def dedupe(frame: pd.DataFrame) -> pd.DataFrame:
 
     def source(i: int) -> dict:
         r = df.iloc[i]
-        rent = r.get("rent_observed")
-        if _missing(rent):
-            rent = r.get("rent_gross")
-        if _missing(rent):
-            rent = r.get("rent_net")
+        price = r.get("price_observed")
+        if _missing(price):
+            price = r.get("price")
+        if _missing(price):
+            price = r.get("price_net")
         out = {
             "portal": str(r.get("portal") or ""),
             "key": str(keys.iat[i]),
             "url": str(r.get("url") or ""),
-            "rent_gross": None if _missing(rent) else float(rent),
+            "price": None if _missing(price) else float(price),
             "active": bool(active.iat[i]),
         }
         if not _missing(r.get("data_flag")):
@@ -301,8 +301,8 @@ def dedupe(frame: pd.DataFrame) -> pd.DataFrame:
                         df.at[c, f] = df.at[i, f]
                         break
         _correct_from_trusted(df, c, ranked, portals)
-        others = sorted(ranked[1:], key=lambda i: (sources_raw[i]["rent_gross"] is None,
-                                                   sources_raw[i]["rent_gross"] or 0, keys.iat[i]))
+        others = sorted(ranked[1:], key=lambda i: (sources_raw[i]["price"] is None,
+                                                   sources_raw[i]["price"] or 0, keys.iat[i]))
         sources[c] = [sources_raw[c]] + [sources_raw[i] for i in others]
         n_sources[c] = len(members)
         group_rules = set().union(*(rules.get(i, set()) for i in members))

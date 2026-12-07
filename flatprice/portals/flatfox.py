@@ -1,4 +1,4 @@
-"""Flatfox.ch adapter (rentals only, plain HTTP: no browser needed).
+"""Flatfox.ch adapter (rentals and flats for sale, plain HTTP: no browser needed).
 
 Flatfox has a public JSON API (verified Nov 2026, Cloudflare in front but a
 browser User-Agent gets through; robots.txt allows `/`):
@@ -19,6 +19,11 @@ Viganello, ...).
 The pin endpoint's price/room filters are not reliable (the price filter
 targets a different field than `price_display`), so all SearchSpec filters
 are applied client-side after normalisation.
+
+Sales (`offer_type: buy`) query `offer_type=SALE`; their items have
+`price_unit` "sell" and the price in `selling_price` or, with
+`price_display_type` TOTAL, `price_display` (verified Dec 2026). It is stored
+in `Listing.price` (see flatprice.models).
 
 `smg_id` is the SMG (homegate / ImmoScout24) listing id of syndicated ads;
 it is kept as `Listing.alt_ids["homegate"]` so flatprice.dedup can collapse
@@ -57,6 +62,10 @@ BLOCK_RE = re.compile(r"captcha|datadome|cf-chl|challenge-platform|just a moment
 
 # Flatfox `price_unit` -> factor to CHF/month. Per-m2 units are skipped.
 UNIT_TO_MONTHLY = {None: 1.0, "": 1.0, "monthly": 1.0, "yearly": 1 / 12, "weekly": 52 / 12}
+
+# offer_type -> Flatfox offer_type
+OFFER_TYPES = {"rent": "RENT", "buy": "SALE"}
+SALE_UNIT = "sell"
 
 # Apartment object types to keep (object_category APARTMENT minus rooms in a flat).
 SKIP_OBJECT_TYPES = {"SINGLE_ROOM"}
@@ -108,24 +117,52 @@ def is_rent_apartment(item: dict) -> bool:
     return item.get("price_unit") in UNIT_TO_MONTHLY
 
 
-def normalize(item: dict, search_label: str) -> Listing:
-    """Convert one public-listing item into a canonical Listing (CHF/month)."""
+def sale_price(item: dict) -> Optional[float]:
+    """Asking price (CHF) of a sale item; None when not published."""
+    price = _num(item.get("selling_price"))
+    if price is None and item.get("price_display_type") in (None, "TOTAL"):
+        price = _num(item.get("price_display"))
+    return price if price and price > 0 else None
+
+
+def is_sale_apartment(item: dict) -> bool:
+    """Apartments for sale with a published total price."""
+    if item.get("offer_type") != "SALE":
+        return False
+    if item.get("object_category") not in (None, "APARTMENT"):
+        return False
+    if item.get("object_type") in SKIP_OBJECT_TYPES:
+        return False
+    return item.get("price_unit") in (None, "", SALE_UNIT) and sale_price(item) is not None
+
+
+def accepts(item: dict, offer_type: str = "rent") -> bool:
+    return is_sale_apartment(item) if offer_type == "buy" else is_rent_apartment(item)
+
+
+def normalize(item: dict, search_label: str, offer_type: str = "rent") -> Listing:
+    """Convert one public-listing item into a canonical Listing (rent: CHF/month;
+    buy: price in CHF)."""
     pk = item.get("pk")
     if pk is None:
         raise ValueError("flatfox item without pk")
     unit = item.get("price_unit")
-    if unit not in UNIT_TO_MONTHLY:
-        raise ValueError(f"flatfox item {pk}: unsupported price_unit {unit!r}")
-    factor = UNIT_TO_MONTHLY[unit]
+    if offer_type == "buy":
+        net, gross = None, sale_price(item)
+    else:
+        if unit not in UNIT_TO_MONTHLY:
+            raise ValueError(f"flatfox item {pk}: unsupported price_unit {unit!r}")
+        factor = UNIT_TO_MONTHLY[unit]
 
-    def monthly(v):
-        f = _num(v)
-        return round(f * factor, 2) if f is not None else None
+        def monthly(v):
+            f = _num(v)
+            return round(f * factor, 2) if f is not None else None
 
-    net, charges = _num(item.get("rent_net")), _num(item.get("rent_charges"))
-    gross = _num(item.get("rent_gross"))
-    if gross is None and net is not None and charges is not None:
-        gross = net + charges
+        net, charges = _num(item.get("rent_net")), _num(item.get("rent_charges"))
+        gross = _num(item.get("rent_gross"))
+        if gross is None and net is not None and charges is not None:
+            gross = net + charges
+        gross, net = monthly(gross), monthly(net)
 
     object_type = item.get("object_type") or ""
     title = (item.get("description_title") or item.get("public_title")
@@ -146,14 +183,15 @@ def normalize(item: dict, search_label: str) -> Listing:
         portal_id=str(pk),
         url=_abs_url(item.get("url")) or f"{BASE}/{pk}/",
         search=search_label,
+        offer_type=offer_type,
         title=title,
         street=str(item.get("street") or ""),
         postal_code="" if zipcode is None else str(zipcode),
         locality=str(item.get("city") or ""),
         latitude=_num(item.get("latitude")),
         longitude=_num(item.get("longitude")),
-        rent_gross=monthly(gross),
-        rent_net=monthly(net),
+        price=gross,
+        price_net=net,
         rooms=_num(item.get("number_of_rooms")),
         living_space_m2=space if space else None,
         floor=_int(item.get("floor")),
@@ -170,10 +208,10 @@ def normalize(item: dict, search_label: str) -> Listing:
 
 def passes_filters(listing: Listing, spec: SearchSpec) -> bool:
     """Client-side SearchSpec filters. A set filter excludes listings lacking the value."""
-    rent = listing.rent_gross if listing.rent_gross is not None else listing.rent_net
+    rent = listing.price if listing.price is not None else listing.price_net
     checks = [
         (listing.rooms, spec.rooms_min, spec.rooms_max),
-        (rent, spec.rent_min, spec.rent_max),
+        (rent, spec.price_min, spec.price_max),
         (listing.living_space_m2, spec.size_min, spec.size_max),
     ]
     for value, lo, hi in checks:
@@ -273,8 +311,13 @@ class HttpClient:
         self.n_requests = 0
         self.client = httpx.Client(
             base_url=BASE,
-            headers={"User-Agent": USER_AGENT, "Accept": "application/json",
-                     "Accept-Language": "it-CH,it;q=0.9,en;q=0.8"},
+            # What the site's own search page sends for its XHRs.
+            headers={"User-Agent": USER_AGENT,
+                     "Accept": "application/json, text/plain, */*",
+                     "Accept-Language": "it-CH,it;q=0.9,de-CH;q=0.8,en;q=0.7",
+                     "Referer": f"{BASE}/it/search/",
+                     "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors",
+                     "Sec-Fetch-Site": "same-origin"},
             timeout=timeout_s,
             proxy=_proxy_url(),
             follow_redirects=True,
@@ -341,10 +384,11 @@ class Flatfox:
         self.max_pins = max_pins
 
     @staticmethod
-    def pin_params(bbox: BBox, max_pins: int = MAX_PINS) -> dict:
+    def pin_params(bbox: BBox, max_pins: int = MAX_PINS, offer_type: str = "rent") -> dict:
         w, s, e, n = bbox
         return {"west": f"{w:.6f}", "east": f"{e:.6f}", "south": f"{s:.6f}", "north": f"{n:.6f}",
-                "offer_type": "RENT", "object_category": "APARTMENT", "max_count": str(max_pins)}
+                "offer_type": OFFER_TYPES[offer_type], "object_category": "APARTMENT",
+                "max_count": str(max_pins)}
 
     def regions(self, spec: SearchSpec) -> list[tuple[str, object]]:
         from flatprice.geo import municipality_shape
@@ -365,12 +409,13 @@ class Flatfox:
 
         _name, geom = self.regions(spec)[0]
         w, s, e, n = geom.bounds
-        return f"{BASE}{PIN_PATH}?{urlencode(self.pin_params((w, s, e, n), self.max_pins))}"
+        params = self.pin_params((w, s, e, n), self.max_pins, spec.offer_type)
+        return f"{BASE}{PIN_PATH}?{urlencode(params)}"
 
     def collect_pins(self, client, spec: SearchSpec) -> list[dict]:
         """Pins inside the spec's municipality polygons (deduplicated by pk)."""
         def get_pins(bbox: BBox) -> list:
-            data = client.get_json(PIN_PATH, self.pin_params(bbox, self.max_pins))
+            data = client.get_json(PIN_PATH, self.pin_params(bbox, self.max_pins, spec.offer_type))
             if not isinstance(data, list):
                 raise ScrapeError(f"unexpected pin response: {type(data).__name__}")
             return data
@@ -399,17 +444,17 @@ class Flatfox:
         return out
 
     def scrape(self, page, spec: SearchSpec, cfg: ScrapeConfig) -> Iterator[Listing]:
-        client = self.client_factory()
+        client = self.client_factory(delay=tuple(cfg.api_delay_seconds))
         try:
             pins = self.collect_pins(client, spec)
             items = self.fetch_details(client, [p["pk"] for p in pins])
             kept = skipped = 0
             for item in items:
-                if not is_rent_apartment(item):
+                if not accepts(item, spec.offer_type):
                     skipped += 1
                     continue
                 try:
-                    listing = normalize(item, spec.label)
+                    listing = normalize(item, spec.label, spec.offer_type)
                 except Exception as exc:  # noqa: BLE001
                     print(f"[flatfox:{spec.label}] skip malformed item: {exc}", file=sys.stderr)
                     continue

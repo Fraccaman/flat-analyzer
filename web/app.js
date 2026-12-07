@@ -1,13 +1,19 @@
 import { makeTaxCalculator, tablesUsable, multiplierPct } from "./tax.js";
 import { COMPONENTS, recompute } from "./score.js";
 import { VERDICTS, VERDICT_BY_ID, KINDS, GREAT_MIN_P, annotate, meetsVerdict, divergingBar, topDeals, summarize, fairRange } from "./deal.js";
+import { OFFERS, offerFromSearch, offerHref } from "./offers.js";
+import { parseHistory, hasPriceChange, changePoints, historyGeometry, historySvg, nearestIndex, pointInfo, stepIndex } from "./history.js";
 
 /* global L */
 const $ = (sel) => document.querySelector(sel);
-const STORE_KEY = "flatprice.settings.v1";
+// Rentals or flats for sale: every per-offer-type setting and label (see offers.js).
+const OFFER = offerFromSearch(window.location.search);
+const STORE_KEY = OFFERS.rent.weightsKey; // tax profile (shared by both offer types) + rent weights
 const THEME_KEY = "flatprice.theme";
 const ROW_CAP_STEP = 500;
-const WEIGHT_LABELS = { value: "Value", tax: "Tax", price_drop: "Price drop", market_time: "Market time" };
+const WEIGHT_LABELS = { value: "Value", tax: "Tax", price_drop: "Price drop", market_time: "Market time", yield: "Yield" };
+// Components with a weight slider for this offer type (yield exists for sales only).
+const MODE_COMPONENTS = OFFER.components;
 
 const state = {
   data: null,
@@ -39,6 +45,7 @@ const signed = (v, digits = 0, suffix = "") => {
   if (Math.abs(v) < (digits ? 0.05 : 0.5)) return "0" + suffix;
   return (v > 0 ? "+" : "−") + s + suffix;
 };
+const m2Rate = (v) => (OFFER.m2Digits ? nf1 : nf0).format(v); // CHF/m²: per month (rent) or total (buy)
 const signClass = (v) => (isNum(v) && Math.abs(v) >= 0.5 ? (v < 0 ? "neg" : "pos") : "");
 const fmtDate = (iso) => {
   const d = new Date(iso);
@@ -54,7 +61,7 @@ const MARKER = { great: "#0b8a5f", good: "#55bf95", fair: "#9aa3ad", pricey: "#f
 const vClass = (l) => "v-" + (l.verdict || "none");
 const dealPctText = (l) => (l.data_suspect ? "–" : signed(l.deal_pct_adj_eff, 1, "%"));
 const pctText = (p) => (!isNum(p) ? "–" : p >= 0.995 ? ">99%" : p < 0.005 ? "<1%" : `${nf0.format(Math.round(p * 100))}%`);
-const savingOf = (l) => (isNum(l.saving_adj_month) ? l.saving_adj_month : l.saving_month);
+const savingOf = (l) => (isNum(l.saving_adj) ? l.saving_adj : l.saving);
 function fairPm(l) {
   // half-width of the model range fair * exp(+-sigma), shown as "± CHF"
   const r = fairRange(l);
@@ -79,7 +86,7 @@ const MANIP = "price looks manipulated";
 // Every ad of the flat: l.sources from data.json, or the listing itself (older builds).
 function sourcesOf(l) {
   if (l._sources) return l._sources;
-  const src = Array.isArray(l.sources) && l.sources.length ? l.sources : [{ portal: l.portal, url: l.url, rent_gross: l.rent_gross, key: l.key }];
+  const src = Array.isArray(l.sources) && l.sources.length ? l.sources : [{ portal: l.portal, url: l.url, price: l.price, key: l.key }];
   l._sources = src.filter((s) => s && s.portal);
   return l._sources;
 }
@@ -87,13 +94,13 @@ const portalName = (p) => String(p || "ad").toLowerCase();
 // {portal, saving} when another portal lists the same flat for less than the cheapest other one.
 // Prices flagged as manipulated (s.flag) are ignored.
 function cheaperOn(l) {
-  const priced = sourcesOf(l).filter((s) => isNum(s.rent_gross) && !s.flag);
+  const priced = sourcesOf(l).filter((s) => isNum(s.price) && !s.flag);
   if (priced.length < 2) return null;
-  const sorted = [...priced].sort((a, b) => a.rent_gross - b.rent_gross);
+  const sorted = [...priced].sort((a, b) => a.price - b.price);
   const lo = sorted[0];
   const hi = sorted[sorted.length - 1];
-  if (hi.rent_gross - lo.rent_gross < 0.5 || portalName(lo.portal) === portalName(hi.portal)) return null;
-  return { portal: portalName(lo.portal), saving: hi.rent_gross - lo.rent_gross, rent: lo.rent_gross };
+  if (hi.price - lo.price < 0.5 || portalName(lo.portal) === portalName(hi.portal)) return null;
+  return { portal: portalName(lo.portal), saving: hi.price - lo.price, rent: lo.price };
 }
 function sourceBadges(l) {
   const cheap = cheaperOn(l);
@@ -101,8 +108,8 @@ function sourceBadges(l) {
     .map((s) => {
       const url = safeUrl(s.url);
       const p = portalName(s.portal);
-      const isCheap = cheap && p === cheap.portal && s.rent_gross === cheap.rent;
-      const title = `Open the ad on ${p}${isNum(s.rent_gross) ? ` · CHF ${chf(s.rent_gross)}/mo` : ""}${isCheap ? ` · cheapest (−CHF ${chf(cheap.saving)})` : ""}${s.flag ? ` · ${MANIP}` : ""}`;
+      const isCheap = cheap && p === cheap.portal && s.price === cheap.rent;
+      const title = `Open the ad on ${p}${isNum(s.price) ? ` · CHF ${chf(s.price)}${OFFER.per}` : ""}${isCheap ? ` · cheapest (−CHF ${chf(cheap.saving)})` : ""}${s.flag ? ` · ${MANIP}` : ""}`;
       const cls = `src src-${esc(p.replace(/[^a-z0-9]/g, ""))}${isCheap ? " cheap" : ""}`;
       const label = `${esc(p)}${isCheap ? " ↓" : ""}`;
       return url ? `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(title)}">${label}</a>` : `<span class="${cls}" title="${esc(title)}">${label}</span>`;
@@ -119,20 +126,22 @@ function badge(l) {
 function savingText(l, { year = false } = {}) {
   if (l.data_suspect) return { amt: "–", sub: "data may be wrong" };
   const s = savingOf(l);
-  if (!isNum(s)) return { amt: "–", sub: "no fair-rent estimate" };
-  const yr = year ? ` · CHF ${chf(Math.abs(s) * 12)}/yr` : "";
-  if (Math.abs(s) < 0.5) return { amt: "CHF 0", sub: "/mo, at fair rent" + yr };
-  return { amt: `CHF ${chf(Math.abs(s))}`, sub: (s > 0 ? "/mo below fair" : "/mo above fair") + yr };
+  if (!isNum(s)) return { amt: "–", sub: `no ${OFFER.fairLabel} estimate` };
+  const yr = year && OFFER.per ? ` · CHF ${chf(Math.abs(s) * 12)}/yr` : "";
+  if (Math.abs(s) < 0.5) return { amt: "CHF 0", sub: `${OFFER.per} at ${OFFER.fairLabel}` + yr };
+  return { amt: `CHF ${chf(Math.abs(s))}`, sub: `${OFFER.per} ${s > 0 ? "below fair" : "above fair"}` + yr };
 }
 function savingTitle(l) {
   const s = savingOf(l);
   if (!isNum(s)) return "";
-  const raw = l.saving_month;
+  const raw = l.saving;
   const r = fairRange(l);
   return [
-    `Likely saving CHF ${chf(Math.abs(s))}/mo ${s >= 0 ? "below" : "above"} fair rent (CHF ${chf(Math.abs(s) * 12)}/yr, incl. your tax Δ), shrunk for model uncertainty`,
-    isNum(raw) ? `Raw: CHF ${chf(Math.abs(raw))}/mo ${raw >= 0 ? "below" : "above"} the fair-rent point estimate` : null,
-    r ? `Fair rent model range: CHF ${chf(r.lo)}–${chf(r.hi)}` : null,
+    OFFER.buy
+      ? `Likely saving CHF ${chf(Math.abs(s))} ${s >= 0 ? "below" : "above"} the fair price, shrunk for model uncertainty`
+      : `Likely saving CHF ${chf(Math.abs(s))}/mo ${s >= 0 ? "below" : "above"} fair rent (CHF ${chf(Math.abs(s) * 12)}/yr, incl. your tax Δ), shrunk for model uncertainty`,
+    isNum(raw) ? `Raw: CHF ${chf(Math.abs(raw))}${OFFER.per} ${raw >= 0 ? "below" : "above"} the ${OFFER.fairLabel} point estimate` : null,
+    r ? `${OFFER.fairLabel[0].toUpperCase()}${OFFER.fairLabel.slice(1)} model range: CHF ${chf(r.lo)}–${chf(r.hi)}` : null,
     compsText(l) ? `Based on the model + ${l.n_comps} comparable listings` : "Based on the hedonic model only",
   ]
     .filter(Boolean)
@@ -141,7 +150,7 @@ function savingTitle(l) {
 function dealBar(l) {
   const g = divergingBar(l.deal_pct_adj_eff);
   if (!g) return `<span class="dbar" aria-hidden="true"><span class="mid"></span></span>`;
-  const label = `${nf0.format(Math.abs(l.deal_pct_adj_eff))}% ${l.deal_pct_adj_eff < 0 ? "below" : "above"} fair rent`;
+  const label = `${nf0.format(Math.abs(l.deal_pct_adj_eff))}% ${l.deal_pct_adj_eff < 0 ? "below" : "above"} ${OFFER.fairLabel}`;
   return (
     `<span class="dbar" role="img" aria-label="${label}" title="${label}">` +
     `<span class="fill v-${l.verdict} ${g.side}${g.clamped ? " clamped" : ""}" style="left:${g.left}%;width:${g.width}%"></span>` +
@@ -174,16 +183,21 @@ document.addEventListener(
 );
 
 /* ---------- settings persistence ---------- */
-function loadStored() {
+function readKey(key) {
   try {
-    return JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+    return JSON.parse(localStorage.getItem(key) || "null") || {};
   } catch {
-    return null;
+    return {};
   }
+}
+// The tax profile is shared by both modes; weights are per mode.
+function loadStored() {
+  return { profile: readKey(STORE_KEY).profile, weights: readKey(OFFER.weightsKey).weights };
 }
 function saveStored() {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ profile: state.profile, weights: state.weights }));
+    localStorage.setItem(STORE_KEY, JSON.stringify({ ...readKey(STORE_KEY), profile: state.profile }));
+    localStorage.setItem(OFFER.weightsKey, JSON.stringify({ ...readKey(OFFER.weightsKey), weights: state.weights }));
   } catch {
     /* storage unavailable */
   }
@@ -204,16 +218,29 @@ function parseHash() {
   if (w) {
     const vals = w.split(",").map(Number);
     out.weights = {};
-    COMPONENTS.forEach((k, i) => {
+    MODE_COMPONENTS.forEach((k, i) => {
       if (isFinite(vals[i]) && vals[i] >= 0) out.weights[k] = vals[i];
     });
   }
   return out;
 }
+const profileHash = (p) => `p=${p.filing},${p.taxable_income},${p.taxable_wealth},${p.reference_bfs}`;
 function writeHash() {
-  const p = state.profile;
-  const hash = `p=${p.filing},${p.taxable_income},${p.taxable_wealth},${p.reference_bfs}&w=${COMPONENTS.map((k) => state.weights[k]).join(",")}`;
+  const hash = `${profileHash(state.profile)}&w=${MODE_COMPONENTS.map((k) => state.weights[k] ?? 0).join(",")}`;
   history.replaceState(null, "", "#" + hash);
+  updateModeLinks();
+}
+// Rent / buy switch: keeps the tax profile (weights differ per mode).
+function updateModeLinks() {
+  const nav = $("#mode-switch");
+  const modes = state.data?.modes || [OFFER.id];
+  nav.hidden = !Object.keys(OFFERS).every((id) => modes.includes(id));
+  for (const a of nav.querySelectorAll("a[data-mode]")) {
+    const m = a.dataset.mode;
+    a.href = offerHref(m, state.profile ? profileHash(state.profile) : "");
+    if (m === OFFER.id) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
 }
 const sameProfile = (a, b) =>
   a.filing === b.filing && +a.taxable_income === +b.taxable_income && +a.taxable_wealth === +b.taxable_wealth && +a.reference_bfs === +b.reference_bfs;
@@ -225,11 +252,10 @@ function rescore() {
   state.calc = tablesOk ? makeTaxCalculator(state.data.tax, state.profile) : null;
   if (useDefaultTax) for (const l of state.listings) l.tax_delta_month = l._tdm0;
   const tau2 = state.data.scoring?.tau2;
-  recompute(state.listings, state.weights, useDefaultTax ? { tau2 } : { taxDelta: state.calc.delta, tau2 });
+  const taxInPrice = state.data.scoring?.tax_in_price !== false;
+  recompute(state.listings, state.weights, useDefaultTax ? { tau2, taxInPrice } : { taxDelta: state.calc.delta, tau2, taxInPrice });
   annotate(state.listings); // verdict + saving follow effective rent
-  $("#tax-note").textContent = tablesOk
-    ? "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Effective rent = rent + tax Δ; verdicts and savings use it."
-    : "Tax tables unavailable in this build — showing precomputed tax deltas only.";
+  $("#tax-note").textContent = tablesOk ? OFFER.taxNote : "Tax tables unavailable in this build — showing precomputed tax deltas only.";
 }
 
 /* ---------- filters ---------- */
@@ -239,8 +265,8 @@ function readFilters() {
   return {
     q: String(f.get("q") || "").trim().toLowerCase(),
     verdict_min: String(f.get("verdict_min") || ""),
-    rent_min: num("rent_min"),
-    rent_max: num("rent_max"),
+    price_min: num("price_min"),
+    price_max: num("price_max"),
     rooms_min: num("rooms_min"),
     m2_min: num("m2_min"),
     furnished: f.get("furnished"),
@@ -252,12 +278,12 @@ function passes(l, f) {
   // data_suspect rows stay visible (with their "data may be wrong" badge)
   if (f.hide_suspicious && l.suspicious && !l.data_suspect) return false;
   if (!meetsVerdict(l, f.verdict_min)) return false;
-  if (f.rent_min != null && !(l.rent_gross >= f.rent_min)) return false;
-  if (f.rent_max != null && !(l.rent_gross <= f.rent_max)) return false;
+  if (f.price_min != null && !(l.price >= f.price_min)) return false;
+  if (f.price_max != null && !(l.price <= f.price_max)) return false;
   if (f.rooms_min != null && !(l.rooms >= f.rooms_min)) return false;
   if (f.m2_min != null && !(l.living_space_m2 >= f.m2_min)) return false;
-  if (f.furnished === "yes" && !l.is_furnished) return false;
-  if (f.furnished === "no" && l.is_furnished) return false;
+  if (!OFFER.buy && f.furnished === "yes" && !l.is_furnished) return false;
+  if (!OFFER.buy && f.furnished === "no" && l.is_furnished) return false;
   if (state.excludedMunis.has(muniName(l))) return false;
   if (state.excludedPortals.size && sourcesOf(l).every((s) => state.excludedPortals.has(portalName(s.portal)))) return false;
   if (f.q && !l._search.includes(f.q)) return false;
@@ -267,17 +293,19 @@ function passes(l, f) {
 /* ---------- sorting ---------- */
 const SORTS = {
   score: { label: "Best score", dir: "desc" },
-  saving_adj_month: { label: "Biggest saving (CHF/mo)", dir: "desc" },
+  saving_adj: { label: OFFER.savingSort, dir: "desc" },
   deal_pct_adj_eff: { label: "Best deal %", dir: "asc" },
   p_below_fair: { label: "Most likely below fair", dir: "desc" },
-  rent_gross: { label: "Lowest rent", dir: "asc" },
-  effective_rent: { label: "Lowest effective rent", dir: "asc" },
+  price: { label: OFFER.lowestSort, dir: "asc" },
+  ...(OFFER.buy
+    ? { gross_yield_pct: { label: "Highest gross yield", dir: "desc" } }
+    : { effective_price: { label: "Lowest effective rent", dir: "asc" } }),
   rooms: { label: "Most rooms", dir: "desc" },
   living_space_m2: { label: "Largest m²", dir: "desc" },
   chf_per_m2: { label: "Lowest CHF/m²", dir: "asc" },
   tax_delta_month: { label: "Lowest tax Δ", dir: "asc" },
   days_on_market: { label: "Longest listed", dir: "desc" },
-  price_drop_pct: { label: "Biggest price drop", dir: "desc" },
+  price_change_pct: { label: "Biggest price cut", dir: "asc" },
   location: { label: "Municipality A–Z", dir: "asc", get: (l) => placeLabel(l).toLowerCase() },
   portal: { label: "Portal", dir: "asc", get: (l) => (l.portal || "").toLowerCase() },
 };
@@ -312,18 +340,22 @@ const COLUMNS = [
   {
     key: "deal_pct_adj_eff",
     label: "Deal",
-    title: "Effective rent (rent + your tax Δ) vs model fair rent, shrunk towards 0 by the model's uncertainty. Negative = cheaper.",
+    title: OFFER.buy
+      ? "Price vs model fair price, shrunk towards 0 by the model's uncertainty. Negative = cheaper."
+      : "Effective rent (rent + your tax Δ) vs model fair rent, shrunk towards 0 by the model's uncertainty. Negative = cheaper.",
     cls: "txt c-deal",
     fmt: (l) =>
       `<div class="deal-top">${badge(l)}<span class="deal-pct v-${l.verdict || "none"}-t">${estMark(l)} ${dealPctText(l)}</span></div>` +
       dealBar(l) +
-      (isNum(l.p_below_fair) && !l.data_suspect ? `<span class="sub" title="Chance the rent is below the true fair rent, given the model's uncertainty">${pctText(l.p_below_fair)} chance below fair${compsText(l) ? " · " + compsText(l) : ""}</span>` : "") +
+      (isNum(l.p_below_fair) && !l.data_suspect ? `<span class="sub" title="Chance the ${OFFER.priceLabel.toLowerCase()} is below the true ${OFFER.fairLabel}, given the model's uncertainty">${pctText(l.p_below_fair)} chance below fair${compsText(l) ? " · " + compsText(l) : ""}</span>` : "") +
       (l.suspicious || kindBadge(l) ? `<div class="deal-flags">${kindBadge(l)}${l.suspicious ? flagOf(l) : ""}</div>` : ""),
   },
   {
-    key: "saving_adj_month",
-    label: "Saving / mo",
-    title: "Likely saving vs fair rent, CHF per month (effective rent, shrunk for model uncertainty; positive = you pay less than fair)",
+    key: "saving_adj",
+    label: `Saving${OFFER.per ? " / mo" : ""}`,
+    title: OFFER.buy
+      ? "Likely saving vs fair price, CHF (shrunk for model uncertainty; positive = you pay less than fair)"
+      : "Likely saving vs fair rent, CHF per month (effective rent, shrunk for model uncertainty; positive = you pay less than fair)",
     cls: "c-saving",
     fmt: (l) => {
       const t = savingText(l);
@@ -332,27 +364,42 @@ const COLUMNS = [
     tdTitle: savingTitle,
   },
   {
-    key: "rent_gross",
-    label: "Rent",
-    title: "Gross monthly rent; model fair rent ± its typical error below",
+    key: "price",
+    label: OFFER.priceLabel,
+    title: OFFER.buy ? "Asking price; model fair price ± its typical error below" : "Gross monthly rent; model fair rent ± its typical error below",
     cls: "c-rent",
-    fmt: (l) => `<span class="amt">${chf(l.rent_gross)}</span><span class="sub">fair ${lowConf(l) ? "≈ " : ""}${chf(l.fair_rent)} ${fairPm(l)}</span>`,
+    fmt: (l) => `<span class="amt">${chf(l.price)}</span><span class="sub">fair ${lowConf(l) ? "≈ " : ""}${chf(l.fair_price)} ${fairPm(l)}</span>`,
   },
-  { key: "score", label: "Score", title: "Deal score 0–100 (value, tax, price drop, market time)", cls: "c-score", fmt: scoreRing },
+  ...(OFFER.buy
+    ? [
+        {
+          key: "gross_yield_pct",
+          label: "Yield",
+          title: "Gross yield: estimated rent (rent model, from the rentals) × 12 / price; estimated rent below",
+          cls: "c-yield",
+          fmt: (l) =>
+            `<span class="amt">${isNum(l.gross_yield_pct) ? nf1.format(l.gross_yield_pct) + "%" : "–"}</span>` +
+            `<span class="sub">rent ${l.est_rent_confidence === "low" ? "≈ " : ""}${chf(l.est_rent_month)}/mo</span>`,
+        },
+      ]
+    : []),
+  { key: "score", label: "Score", title: `Deal score 0–100 (${MODE_COMPONENTS.map((k) => WEIGHT_LABELS[k].toLowerCase()).join(", ")})`, cls: "c-score", fmt: scoreRing },
   {
     key: "rooms",
     label: "Size",
     title: "Rooms; m² and CHF/m² below",
     cls: "c-size",
     fmt: (l) =>
-      `${isNum(l.rooms) ? l.rooms + " rm" : "–"}<span class="sub">${isNum(l.living_space_m2) ? chf(l.living_space_m2) + " m²" : "– m²"}${isNum(l.chf_per_m2) ? " · " + nf1.format(l.chf_per_m2) + "/m²" : ""}</span>`,
+      `${isNum(l.rooms) ? l.rooms + " rm" : "–"}<span class="sub">${isNum(l.living_space_m2) ? chf(l.living_space_m2) + " m²" : "– m²"}${isNum(l.chf_per_m2) ? " · " + m2Rate(l.chf_per_m2) + "/m²" : ""}</span>`,
   },
   {
     key: "tax_delta_month",
     label: "Tax Δ / mo",
-    title: "Your monthly tax vs the reference municipality; effective rent below",
+    title: OFFER.buy ? "Your monthly income + wealth tax vs the reference municipality" : "Your monthly tax vs the reference municipality; effective rent below",
     cls: "c-tax",
-    fmt: (l) => `<span class="${signClass(l.tax_delta_month)}">${signed(l.tax_delta_month)}</span><span class="sub">eff. ${chf(l.effective_rent)}</span>`,
+    fmt: (l) =>
+      `<span class="${signClass(l.tax_delta_month)}">${signed(l.tax_delta_month)}</span>` +
+      (OFFER.buy ? `<span class="sub">${isNum(l.tax_delta_month) ? "CHF " + chf(Math.abs(l.tax_delta_month) * 12) + "/yr" : ""}</span>` : `<span class="sub">eff. ${chf(l.effective_price)}</span>`),
   },
   {
     key: "location",
@@ -364,6 +411,7 @@ const COLUMNS = [
         isNum(l.rooms) ? `${l.rooms} rooms` : null,
         isNum(l.living_space_m2) ? `${chf(l.living_space_m2)} m²` : null,
         isNum(l.tax_delta_month) && Math.abs(l.tax_delta_month) >= 0.5 ? `tax ${signed(l.tax_delta_month)}/mo` : null,
+        OFFER.buy && isNum(l.gross_yield_pct) ? `yield ${nf1.format(l.gross_yield_pct)}%` : null,
       ].filter(Boolean);
       return (
         `<span class="t">${esc(placeLabel(l))}</span><span class="s">${esc(l.title || l.street || "")}</span>` +
@@ -375,11 +423,9 @@ const COLUMNS = [
   {
     key: "days_on_market",
     label: "Listed",
-    title: "Days listed; rent reduction since first seen below",
+    title: `Days listed; ${OFFER.priceLabel.toLowerCase()} change since first seen below (− = cheaper)`,
     cls: "c-listed",
-    fmt: (l) =>
-      `${isNum(l.days_on_market) ? nf0.format(l.days_on_market) + " d" : "–"}` +
-      (isNum(l.price_drop_pct) && l.price_drop_pct > 0 ? `<span class="sub neg">−${nf1.format(l.price_drop_pct)}%</span>` : ""),
+    fmt: (l) => `${isNum(l.days_on_market) ? nf0.format(l.days_on_market) + " d" : "–"}` + changeSub(l),
   },
   {
     key: "portal",
@@ -451,9 +497,9 @@ function renderStats(list) {
   const s = summarize(list);
   $("#st-count").textContent = nf0.format(s.count);
   $("#st-great").innerHTML = `${nf0.format(s.great)} <small>· ${nf0.format(s.goodOrBetter)} good+</small>`;
-  $("#st-best").innerHTML = isNum(s.bestSaving) && s.bestSaving > 0 ? `CHF ${chf(s.bestSaving)}<small>/mo</small>` : "–";
-  $("#st-best").parentElement.title = "Largest monthly saving vs fair rent among non-suspicious listings with a confident estimate";
-  $("#st-m2").textContent = isNum(s.medianChfM2) ? nf1.format(s.medianChfM2) : "–";
+  $("#st-best").innerHTML = isNum(s.bestSaving) && s.bestSaving > 0 ? `CHF ${chf(s.bestSaving)}${OFFER.per ? `<small>${OFFER.per}</small>` : ""}` : "–";
+  $("#st-best").parentElement.title = `Largest ${OFFER.per ? "monthly " : ""}saving vs ${OFFER.fairLabel} among non-suspicious listings with a confident estimate`;
+  $("#st-m2").textContent = isNum(s.medianChfM2) ? m2Rate(s.medianChfM2) : "–";
 }
 
 function cardHtml(l) {
@@ -462,12 +508,12 @@ function cardHtml(l) {
   const v = l.verdict ? VERDICT_BY_ID[l.verdict].label : "No estimate";
   return (
     `<button type="button" class="card${l.key === state.activeKey ? " active" : ""}" data-key="${esc(l.key)}" ` +
-    `aria-label="${esc(`${v}, ${t.amt} ${t.sub}, rent CHF ${chf(l.rent_gross)}, ${placeLabel(l)}. Show on map`)}">` +
+    `aria-label="${esc(`${v}, ${t.amt} ${t.sub}, ${OFFER.priceLabel.toLowerCase()} CHF ${chf(l.price)}, ${placeLabel(l)}. Show on map`)}">` +
     photo(l, "", badge(l) + scoreRing(l)) +
     `<span class="body">` +
     `<span class="save v-${l.verdict || "none"}-t" title="${esc(savingTitle(l))}">${t.amt}<small>${t.sub}</small></span>` +
-    `<span class="rent"><b>CHF ${chf(l.rent_gross)}</b>/mo · fair ${estMark(l)} ${chf(l.fair_rent)} ${fairPm(l)}</span>` +
-    `<span class="rent">${esc(size || "size n/a")}</span>` +
+    `<span class="rent"><b>CHF ${chf(l.price)}</b>${OFFER.per} · fair ${estMark(l)} ${chf(l.fair_price)} ${fairPm(l)}</span>` +
+    `<span class="rent">${esc(size || "size n/a")}${OFFER.buy && isNum(l.gross_yield_pct) ? ` · yield ${nf1.format(l.gross_yield_pct)}%` : ""}</span>` +
     `<span class="where">${esc(placeLabel(l))}${kindBadge(l) ? " " + kindBadge(l) : ""}${l.data_suspect ? " " + dataFlag : ""}</span>` +
     `</span></button>`
   );
@@ -495,6 +541,11 @@ function initMap() {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
+  // Popups never grow taller than the map: they scroll inside instead (style.css).
+  // Room left: autoPan padding (2 × 20px) + popup tip + marker.
+  const fitPopups = () => $("#map").style.setProperty("--popup-max-h", `${Math.max(200, map.getSize().y - 80)}px`);
+  fitPopups();
+  map.on("resize", fitPopups);
   map.createPane("munis").style.zIndex = 350;
   renderer = L.canvas({ padding: 0.5 });
   markerLayer = L.layerGroup().addTo(map);
@@ -505,7 +556,7 @@ function initMap() {
     pts.push(l._latlng);
     const m = L.circleMarker(l._latlng, { renderer, radius: 6, weight: 1, color: "#ffffff", fillOpacity: 0.92 });
     m.bindPopup(() => popupHtml(l), { maxWidth: 300, minWidth: 280, autoPanPadding: [20, 20] });
-    m.bindTooltip(() => `${esc(l.verdict ? VERDICT_BY_ID[l.verdict].label : "No estimate")} · CHF ${chf(l.rent_gross)}`, { direction: "top", offset: [0, -6] });
+    m.bindTooltip(() => `${esc(l.verdict ? VERDICT_BY_ID[l.verdict].label : "No estimate")} · CHF ${chf(l.price)}`, { direction: "top", offset: [0, -6] });
     m.on("click", () => selectListing(l.key, { fromMap: true }));
     m.on("popupclose", () => {
       if (activeMarker === m) styleMarker(l, false);
@@ -524,7 +575,8 @@ function initMap() {
 
 function markerRadius(l) {
   const s = isNum(savingOf(l)) ? savingOf(l) : 0;
-  return 5 + Math.max(0, Math.min(5, s / 150)); // 5px .. 10px at >= CHF 750/mo saving
+  // 5px .. 10px at a saving >= OFFER.markerSavingMax
+  return 5 + Math.max(0, Math.min(5, (s / OFFER.markerSavingMax) * 5));
 }
 function styleMarker(l, active) {
   if (!l._marker) return;
@@ -560,11 +612,13 @@ function updateMarkers(filtered) {
 
 function renderLegend() {
   const range = { great: `≤ −20%, ≥${GREAT_MIN_P * 100}% sure`, good: "−20 … −8%", fair: "±8%", pricey: "+8 … +20%", over: "> +20%" };
-  $("#legend").innerHTML =
-    `<div class="lt">Deal vs fair rent</div><ul>` +
-    VERDICTS.map((v) => `<li><span class="dot" style="background:${MARKER[v.id]}"></span>${v.label} <span class="hint">${range[v.id]}</span></li>`).join("") +
-    `<li><span class="dot" style="background:${MARKER.none}"></span>No estimate / flagged</li></ul>` +
-    `<div class="lh">Deal % shrunk for model uncertainty · bigger dot = bigger saving</div>`;
+  // Compact: ranges and notes are tooltips, not text.
+  const legend = $("#legend");
+  legend.title = `Deal vs ${OFFER.fairLabel}, shrunk for model uncertainty · bigger dot = bigger saving`;
+  legend.innerHTML =
+    `<ul>` +
+    VERDICTS.map((v) => `<li title="${v.label}: ${range[v.id]}"><span class="dot" style="background:${MARKER[v.id]}"></span>${v.short}</li>`).join("") +
+    `<li title="No estimate, or flagged as suspicious"><span class="dot" style="background:${MARKER.none}"></span>n/a</li></ul>`;
 }
 
 const TAX_LO = [219, 234, 254];
@@ -618,9 +672,10 @@ async function loadMunicipalities() {
 
 function popupHtml(l) {
   const url = safeUrl(l.url);
+  const hist = chartPoints(l);
   const t = savingText(l, { year: true });
   const r = fairRange(l);
-  const vals = [l.rent_gross, l.effective_rent, l.fair_rent, r?.hi].filter(isNum);
+  const vals = [l.price, OFFER.buy ? null : l.effective_price, l.fair_price, r?.hi].filter(isNum);
   const max = vals.length ? Math.max(...vals) : 1;
   const pc = (v) => (v / max) * 100;
   const cmpRow = (label, v, color, extra = "", band = "") =>
@@ -631,26 +686,38 @@ function popupHtml(l) {
     .filter((k) => state.byKey.has(k))
     .map((k, i) => `<a href="#" data-comp="${esc(k)}" title="${esc(state.byKey.get(k).title || k)}">${i + 1}</a>`)
     .join(" ");
-  const kv = [
-    ["Deal (eff., adjusted)", `${estMark(l)} ${dealPctText(l)}`],
-    ["Deal (eff., raw)", signed(l.effective_deal_pct, 1, "%")],
-    ["Deal (rent only, raw)", signed(l.deal_pct, 1, "%")],
-    ["Chance below fair", pctText(l.p_below_fair)],
-    ["Fair rent range", r ? `${chf(r.lo)}–${chf(r.hi)}` : "–"],
+  const kv = OFFER.buy
+    ? [
+        ["Deal (adjusted)", `${estMark(l)} ${dealPctText(l)}`],
+        ["Deal (raw)", signed(l.deal_pct, 1, "%")],
+        ["Chance below fair", pctText(l.p_below_fair)],
+        ["Fair price range", r ? `${chf(r.lo)}–${chf(r.hi)}` : "–"],
+        ["Est. rent / month", isNum(l.est_rent_month) ? `${l.est_rent_confidence === "low" ? "≈ " : ""}${chf(l.est_rent_month)}` : "–"],
+        ["Gross yield", isNum(l.gross_yield_pct) ? `${nf1.format(l.gross_yield_pct)}%` : "–"],
+      ]
+    : [
+        ["Deal (eff., adjusted)", `${estMark(l)} ${dealPctText(l)}`],
+        ["Deal (eff., raw)", signed(l.effective_deal_pct, 1, "%")],
+        ["Deal (rent only, raw)", signed(l.deal_pct, 1, "%")],
+        ["Chance below fair", pctText(l.p_below_fair)],
+        ["Fair rent range", r ? `${chf(r.lo)}–${chf(r.hi)}` : "–"],
+      ];
+  kv.push(
     ["Comparables", compsText(l) ? `${l.n_comps}${compLinks ? ` <span class="comps">${compLinks}</span>` : ""}` : "model only"],
     ["Tax Δ / month", isNum(l.tax_delta_month) ? `${signed(l.tax_delta_month)} CHF` : "–"],
     ["Rooms · m²", `${isNum(l.rooms) ? l.rooms : "–"} · ${chf(l.living_space_m2)}`],
-    ["CHF/m²", isNum(l.chf_per_m2) ? nf1.format(l.chf_per_m2) : "–"],
+    ["CHF/m²", isNum(l.chf_per_m2) ? m2Rate(l.chf_per_m2) : "–"],
     ["Where", esc(placeLabel(l))],
     ["Days listed", isNum(l.days_on_market) ? nf0.format(l.days_on_market) : "–"],
-  ];
-  if (isNum(l.price_drop_pct) && l.price_drop_pct > 0) kv.push(["Price drop", `−${nf1.format(l.price_drop_pct)}%`]);
+  );
+  // with a chart the change is in the history section header instead
+  if (priceChanged(l) && !hist) kv.push(["Price change", `<span class="${signClass(l.price_change_pct)}">${signed(l.price_change_pct, 1, "%")}</span> since first seen`]);
   const bars = l.data_suspect
     ? `<p class="flag" style="margin:8px 0;white-space:normal">⚠ Data may be wrong: the portal served values that look manipulated — not scored.</p>`
     : l.suspicious
     ? `<p class="flag" style="margin:8px 0">⚠ Too good to be true? Flagged as suspicious — not scored.</p>`
     : `<div class="sh"><span>Score breakdown</span><span>${isNum(l.score) ? nf1.format(l.score) : "–"} / 100</span></div><div class="bars">` +
-      COMPONENTS.map((k) => {
+      MODE_COMPONENTS.map((k) => {
         const v = l["comp_" + k];
         const w = isNum(v) ? Math.max(0, Math.min(100, v)) : 0;
         return `<span>${WEIGHT_LABELS[k]}</span><span class="bar"><span style="width:${w}%"></span></span><span class="v">${isNum(v) ? nf0.format(v) : "–"}</span>`;
@@ -665,11 +732,11 @@ function popupHtml(l) {
     (l.street ? `<div class="addr">${esc(l.street)}${l.locality ? ", " + esc(l.locality) : ""}</div>` : "") +
     `<p class="save v-${l.verdict || "none"}-t">${t.amt}<small> ${t.sub}</small></p>` +
     `<div class="cmp">` +
-    cmpRow("Rent", l.rent_gross, "var(--faint)") +
-    cmpRow("Effective", l.effective_rent, vColor) +
-    cmpRow(`Fair${lowConf(l) ? " ≈" : ""}`, l.fair_rent, "var(--accent)", r ? ` <small class="pm">±${chf((r.hi - r.lo) / 2)}</small>` : "", band) +
+    (OFFER.buy ? cmpRow("Price", l.price, vColor) : cmpRow("Rent", l.price, "var(--faint)") + cmpRow("Effective", l.effective_price, vColor)) +
+    cmpRow(`Fair${lowConf(l) ? " ≈" : ""}`, l.fair_price, "var(--accent)", r ? ` <small class="pm">±${chf((r.hi - r.lo) / 2)}</small>` : "", band) +
     `</div>` +
     popupSources(l) +
+    popupHistory(l, hist) +
     `<dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>` +
     bars +
     (url ? `<a class="go" href="${esc(url)}" target="_blank" rel="noopener">Open ad on ${esc(l.portal || "portal")} ↗</a>` : "") +
@@ -677,10 +744,102 @@ function popupHtml(l) {
   );
 }
 
+/* ---------- price history (see history.js) ---------- */
+const priceChanged = (l) => isNum(l.price_change_pct) && Math.abs(l.price_change_pct) >= 0.05;
+function changeSub(l) {
+  if (!priceChanged(l)) return "";
+  const v = l.price_change_pct;
+  return `<span class="sub ${signClass(v)}" title="${v < 0 ? "Cheaper" : "Pricier"} than when first seen (CHF ${chf(l.first_price)})">${signed(v, 1, "%")}</span>`;
+}
+const fmtDay = (d) => {
+  const t = new Date(d + "T00:00:00Z");
+  return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" });
+};
+/** Points of a listing's history when there is a change worth charting, else null. */
+function chartPoints(l) {
+  const pts = parseHistory(l?.price_history);
+  return hasPriceChange(pts) ? pts : null;
+}
+function popupHistory(l, pts) {
+  if (!pts) return "";
+  const changes = changePoints(pts);
+  const rows = changes
+    .map((p, i) => {
+      const d = i ? (p.price / changes[i - 1].price - 1) * 100 : null;
+      return `<li><span>${esc(fmtDay(p.date))}</span><span>CHF ${chf(p.price)}${d == null ? "" : ` <small class="${signClass(d)}">${signed(d, 1, "%")}</small>`}</span></li>`;
+    })
+    .join("");
+  return (
+    `<div class="sh"><span>${OFFER.priceLabel} history</span><span class="${signClass(l.price_change_pct)}">${signed(l.price_change_pct, 1, "%")}</span></div>` +
+    `<div class="hist" data-hist="${esc(l.key)}">` +
+    `<p class="hist-read" aria-live="polite"></p>` +
+    historySvg(historyGeometry(pts), (v) => chf(v), fmtDay, `${OFFER.priceLabel} history, ${changes.length} prices; arrow keys step through them`) +
+    `<details class="hist-all"><summary>All prices (${changes.length})</summary><ul class="sources">${rows}</ul></details>` +
+    `</div>`
+  );
+}
+/**
+ * Readout + crosshair of a history chart. idx = point under the pointer / keyboard
+ * focus; null = at rest (latest price, no crosshair). Geometry is recomputed from the
+ * listing (cheap, deterministic) instead of being cached while rendering HTML.
+ */
+function setHistPoint(box, idx) {
+  const pts = chartPoints(state.byKey.get(box.dataset.hist));
+  if (!pts) return;
+  const geo = historyGeometry(pts);
+  const active = idx != null;
+  const i = active ? idx : pts.length - 1;
+  const p = geo.points[i];
+  box.dataset.idx = String(i);
+  const svg = box.querySelector("svg");
+  for (const el of svg.querySelectorAll(".hist-cross, .hist-focus")) el.setAttribute("visibility", active ? "visible" : "hidden");
+  for (const a of ["x1", "x2"]) svg.querySelector(".hist-cross").setAttribute(a, p.x);
+  svg.querySelector(".hist-focus").setAttribute("cx", p.x);
+  svg.querySelector(".hist-focus").setAttribute("cy", p.y);
+  const info = pointInfo(pts, i);
+  const note = !active ? "latest" : info.kind === "first" ? "first seen" : info.kind === "same" ? "unchanged" : signed(info.delta, 1, "%");
+  const b = document.createElement("b");
+  b.textContent = `CHF ${chf(info.price)}`;
+  const read = box.querySelector(".hist-read");
+  read.replaceChildren(b, ` ${fmtDay(info.date)} · ${note}`);
+}
+/** Resting readout of every chart inside `el` (after a popup is opened or re-rendered). */
+const restHistory = (el) => el?.querySelectorAll(".hist").forEach((box) => setHistPoint(box, null));
+function wireHistory(root) {
+  const boxOf = (e) => e.target.closest?.(".hist-svg")?.closest(".hist") || null;
+  if (map) map.on("popupopen", (e) => restHistory(e.popup.getElement()));
+  root.addEventListener("pointermove", (e) => {
+    const box = boxOf(e);
+    const pts = box && chartPoints(state.byKey.get(box.dataset.hist));
+    if (!pts) return;
+    const svg = box.querySelector("svg");
+    const geo = historyGeometry(pts);
+    const rect = svg.getBoundingClientRect();
+    setHistPoint(box, nearestIndex(geo.points, ((e.clientX - rect.left) / rect.width) * geo.width));
+  });
+  root.addEventListener("pointerout", (e) => {
+    const box = boxOf(e);
+    if (box && !box.querySelector("svg").contains(e.relatedTarget)) setHistPoint(box, null);
+  });
+  root.addEventListener("focusout", (e) => {
+    const box = boxOf(e);
+    if (box) setHistPoint(box, null);
+  });
+  root.addEventListener("keydown", (e) => {
+    const box = boxOf(e);
+    const pts = box && chartPoints(state.byKey.get(box.dataset.hist));
+    if (!pts) return;
+    const next = stepIndex(e.key, Number(box.dataset.idx ?? pts.length - 1), pts.length);
+    if (next == null) return;
+    e.preventDefault();
+    setHistPoint(box, next);
+  });
+}
+
 const CORRECTED = {
   flatfox: "Rent, rooms and m² taken from flatfox: the homegate copy looks manipulated.",
   history: "Rent and size from an earlier sighting: the latest homegate data looks manipulated.",
-  history_rent: "Rent from an earlier sighting; rooms and m² could not be verified.",
+  history_price: "Rent from an earlier sighting; rooms and m² could not be verified.",
 };
 function popupSources(l) {
   const src = sourcesOf(l);
@@ -693,14 +852,14 @@ function popupSources(l) {
       const p = esc(portalName(s.portal));
       const name = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${p} ↗</a>` : p;
       const manip = s.flag ? ` <small class="manip" title="Flag: ${esc(s.flag)}">${MANIP}</small>` : "";
-      return `<li>${name}<span>${isNum(s.rent_gross) ? `CHF ${chf(s.rent_gross)}` : "–"}${manip}</span></li>`;
+      return `<li>${name}<span>${isNum(s.price) ? `CHF ${chf(s.price)}` : "–"}${manip}</span></li>`;
     })
     .join("");
   const note = CORRECTED[l.data_corrected];
   return (
     `<div class="sh"><span>${src.length > 1 ? `Listed on ${src.length} portals` : "Ad"}</span></div>` +
     `<ul class="sources">${rows}</ul>` +
-    (cheap ? `<p class="cheaper">Cheaper on ${esc(cheap.portal)} by CHF ${chf(cheap.saving)}/mo</p>` : "") +
+    (cheap ? `<p class="cheaper">Cheaper on ${esc(cheap.portal)} by CHF ${chf(cheap.saving)}${OFFER.per}</p>` : "") +
     (note ? `<p class="corrected">${esc(note)}</p>` : "")
   );
 }
@@ -747,8 +906,8 @@ function fillSettingsForm() {
   f.taxable_wealth.value = state.profile.taxable_wealth;
   f.reference_bfs.value = String(state.profile.reference_bfs);
   for (const k of COMPONENTS) {
-    f["w_" + k].value = state.weights[k];
-    f["w_" + k].nextElementSibling.textContent = Number(state.weights[k]).toFixed(2);
+    f["w_" + k].value = state.weights[k] ?? 0;
+    f["w_" + k].nextElementSibling.textContent = Number(state.weights[k] ?? 0).toFixed(2);
   }
 }
 function buildReferenceSelect() {
@@ -771,7 +930,7 @@ function onSettingsChange() {
     taxable_wealth: Math.max(0, Number(f.taxable_wealth.value) || 0),
     reference_bfs: Number(f.reference_bfs.value),
   };
-  for (const k of COMPONENTS) {
+  for (const k of MODE_COMPONENTS) {
     state.weights[k] = Number(f["w_" + k].value);
     f["w_" + k].nextElementSibling.textContent = state.weights[k].toFixed(2);
   }
@@ -779,7 +938,10 @@ function onSettingsChange() {
   writeHash();
   rescore();
   renderTable();
-  if (activeMarker && activeMarker.isPopupOpen()) activeMarker.setPopupContent(popupHtml(state.byKey.get(state.activeKey)));
+  if (activeMarker && activeMarker.isPopupOpen()) {
+    activeMarker.setPopupContent(popupHtml(state.byKey.get(state.activeKey)));
+    restHistory(activeMarker.getPopup().getElement());
+  }
 }
 
 function buildMuniFilter() {
@@ -824,7 +986,7 @@ function renderMeta() {
   const portals = new Set(state.listings.flatMap((l) => sourcesOf(l).map((s) => portalName(s.portal))));
   const multi = state.listings.filter((l) => sourcesOf(l).length > 1).length;
   $("#meta").textContent =
-    `Updated ${fmtDate(d.generated_at)} · ${nf0.format(state.listings.length)} listings` +
+    `Updated ${fmtDate(d.generated_at)} · ${nf0.format(state.listings.length)} ${OFFER.noun}` +
     (portals.size ? ` from ${portals.size} portal${portals.size > 1 ? "s" : ""}` : "") +
     (multi ? ` (${nf0.format(multi)} on several)` : "") +
     (susp ? ` · ${susp} flagged` : "") +
@@ -936,6 +1098,7 @@ function wire() {
     renderTable();
   });
   $("#theme").addEventListener("click", () => applyTheme(THEMES[(THEMES.indexOf(currentTheme()) + 1) % THEMES.length]));
+  wireHistory($("#map"));
   // comparable links inside map popups
   $("#map").addEventListener("click", (e) => {
     const a = e.target.closest("a[data-comp]");
@@ -948,18 +1111,34 @@ function wire() {
 
 const DEFAULTS = {
   tax_profile: { canton: "TI", filing: "single", taxable_income: 120000, taxable_wealth: 200000, reference_bfs: 5192 },
-  weights: { value: 0.55, tax: 0.25, price_drop: 0.1, market_time: 0.1 },
+  weights: OFFER.defaultWeights,
 };
+
+// Offer-type labels in the static HTML.
+function applyModeText() {
+  document.body.classList.toggle("buy", OFFER.buy);
+  if (OFFER.title) document.title = OFFER.title;
+  for (const el of document.querySelectorAll(".t-price")) el.textContent = OFFER.priceLabel;
+  for (const name of ["price_min", "price_max"]) $("#filters").elements[name].step = String(OFFER.priceStep);
+  $("#deal-note").textContent = OFFER.dealNote;
+  updateModeLinks();
+}
 
 async function main() {
   applyTheme(currentTheme());
+  applyModeText();
   let data;
   try {
-    const r = await fetch("data.json", { cache: "no-cache" });
+    const r = await fetch(OFFER.dataFile, { cache: "no-cache" });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     data = await r.json();
   } catch (err) {
-    $("#meta").textContent = `Could not load data.json (${err.message}).`;
+    $("#meta").textContent = `Could not load ${OFFER.dataFile} (${err.message}).`;
+    if (!OFFER.buy) {
+      // A build with flats for sale only has no data.json.
+      const other = await fetch(OFFERS.buy.dataFile, { method: "HEAD" }).catch(() => null);
+      if (other && other.ok) window.location.replace(offerHref("buy", window.location.hash.slice(1)));
+    }
     return;
   }
   state.data = data;
@@ -981,6 +1160,7 @@ async function main() {
   state.weights = { ...state.defaults.weights, ...(stored.weights || {}), ...(fromHash.weights || {}) };
 
   renderMeta();
+  updateModeLinks();
   buildReferenceSelect();
   fillSettingsForm();
   buildMuniFilter();

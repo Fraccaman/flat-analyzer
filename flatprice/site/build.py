@@ -1,4 +1,8 @@
-"""Build the static GitHub Pages site: dist/{index.html, *.js, style.css, data.json, ...}."""
+"""Build the static GitHub Pages site: dist/{index.html, *.js, style.css, data.json, ...}.
+
+One data file per offer type: data.json (rentals) and data_buy.json (flats for
+sale). The web app shows one at a time (index.html?mode=buy for sales).
+"""
 
 from __future__ import annotations
 
@@ -13,6 +17,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from flatprice.offers import profile
+
 log = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -21,29 +27,33 @@ GEOJSON_SRC = REPO_ROOT / "data" / "geo" / "ti_municipalities.geojson"
 
 LISTING_COLUMNS = [
     "key", "portal", "url", "title", "street", "locality", "latitude", "longitude",
-    "rent_gross", "rent_net", "rooms", "living_space_m2", "chf_per_m2", "floor", "year_built",
+    "price", "price_net", "rooms", "living_space_m2", "chf_per_m2", "floor", "year_built",
     "is_furnished", "has_balcony", "has_parking", "has_elevator", "municipality_bfs",
-    "municipality", "area", "fair_rent", "deal_pct", "model_confidence", "suspicious",
-    "first_seen", "last_seen", "days_on_market", "price_drop_pct", "tax_annual",
-    "tax_delta_month", "effective_rent", "effective_deal_pct", "comp_value", "comp_tax",
-    "comp_price_drop", "comp_market_time", "score", "image_url",
+    "municipality", "area", "fair_price", "deal_pct", "model_confidence", "suspicious",
+    "first_seen", "last_seen", "days_on_market", "price_drop_pct",
+    # price history (see Store.load_frame): signed change since first seen + change points
+    "first_price", "price_change_pct", "price_history", "tax_annual",
+    "tax_delta_month", "effective_price", "effective_deal_pct", "comp_value", "comp_tax",
+    "comp_price_drop", "comp_market_time", "comp_yield", "score", "image_url",
+    # flats for sale: estimated rent from the rent model and gross yield (see pipeline.py)
+    "est_rent_month", "est_rent_sigma_log", "est_rent_confidence", "gross_yield_pct",
     # fair-rent uncertainty and shrinkage (see flatprice/analysis/score.py)
     "listing_kind", "fair_method", "fair_sigma_log", "shrink_k", "n_comps", "comps", "deal_pct_adj",
-    "deal_pct_adj_eff", "deal_z", "p_below_fair", "saving_month", "saving_adj_month", "verdict",
+    "deal_pct_adj_eff", "deal_z", "p_below_fair", "saving", "saving_adj", "verdict",
     # cross-portal duplicates (see flatprice/dedup.py)
     "sources", "n_sources",
     # data quality (see flatprice/quality.py)
     "data_suspect", "data_flag", "data_corrected", "n_flagged_obs",
 ]
 INT_COLUMNS = {"floor", "year_built", "municipality_bfs", "days_on_market", "n_comps", "n_sources", "n_flagged_obs"}
-PRECISE_COLUMNS = {"fair_sigma_log": 6, "shrink_k": 6, "deal_z": 4, "p_below_fair": 4}
+PRECISE_COLUMNS = {"fair_sigma_log": 6, "shrink_k": 6, "deal_z": 4, "p_below_fair": 4,
+                   "est_rent_sigma_log": 6, "gross_yield_pct": 4}
 BOOL_COLUMNS = {"is_furnished", "has_balcony", "has_parking", "has_elevator", "suspicious", "data_suspect"}
 COORD_COLUMNS = {"latitude", "longitude"}
 DEFAULT_TAX_PROFILE = {
     "canton": "TI", "filing": "single", "taxable_income": 120000,
     "taxable_wealth": 200000, "reference_bfs": 5192,
 }
-DEFAULT_WEIGHTS = {"value": 0.55, "tax": 0.25, "price_drop": 0.10, "market_time": 0.10}
 
 
 def _clean(v: Any, digits: int = 4) -> Any:
@@ -103,9 +113,9 @@ def listings_records(df: pd.DataFrame) -> list[dict]:
         df["key"] = df["portal"].astype(str) + ":" + df["portal_id"].astype(str)
     if "key" not in df.columns:
         df["key"] = [str(i) for i in range(len(df))]
-    if "chf_per_m2" not in df.columns and {"rent_gross", "living_space_m2"} <= set(df.columns):
+    if "chf_per_m2" not in df.columns and {"price", "living_space_m2"} <= set(df.columns):
         area = pd.to_numeric(df["living_space_m2"], errors="coerce")
-        df["chf_per_m2"] = pd.to_numeric(df["rent_gross"], errors="coerce") / area.where(area > 0)
+        df["chf_per_m2"] = pd.to_numeric(df["price"], errors="coerce") / area.where(area > 0)
     cols = [c for c in LISTING_COLUMNS if c in df.columns]
     out = []
     for row in df[cols].itertuples(index=False, name=None):
@@ -131,13 +141,14 @@ def _tax_tables(canton: str) -> dict:
         return {}
 
 
-def _defaults(config: Any) -> dict:
-    tp, w = dict(DEFAULT_TAX_PROFILE), dict(DEFAULT_WEIGHTS)
+def _defaults(config: Any, offer_type: str = "rent") -> dict:
+    offer = profile(offer_type)
+    tp, w = dict(DEFAULT_TAX_PROFILE), dict(offer.default_weights)
     if config is not None:
         prof = getattr(config, "tax_profile", None)
         if prof is not None:
             tp.update(prof.model_dump() if hasattr(prof, "model_dump") else dict(prof))
-        scoring = getattr(config, "scoring", None)
+        scoring = getattr(config, "scoring_buy" if offer.is_buy else "scoring", None)
         if scoring is not None and getattr(scoring, "weights", None):
             w.update(scoring.weights)
     return {"tax_profile": tp, "weights": w}
@@ -151,12 +162,16 @@ def build_site(
     *,
     tax_tables: dict | None = None,
     geojson_path: str | Path | None = None,
+    offer_type: str = "rent",
+    modes: list[str] | None = None,
 ) -> Path:
     """Write the static site to `dist_dir` and return its path.
 
     `info` is the analysis output: either the stats dict itself or a dict with a
     "stats" key (and optionally "generated_at"). `tax_tables` overrides
-    flatprice.tax.engine.export_tables() (used by tests/demo).
+    flatprice.tax.engine.export_tables() (used by tests/demo). The listings go
+    to the profile's data_file (flatprice.offers); `modes` (offer types with a data file in this
+    build, default [offer_type]) lets the app offer the rent / buy switch.
     """
     dist = Path(dist_dir)
     dist.mkdir(parents=True, exist_ok=True)
@@ -171,19 +186,24 @@ def build_site(
         stats = info
     generated_at = info.get("generated_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-    defaults = _defaults(config)
+    defaults = _defaults(config, offer_type)
     if tax_tables is None:
         tax_tables = _tax_tables(defaults["tax_profile"].get("canton", "TI"))
 
+    for src, dst in (("rent_estimate", "rent_estimate"),):
+        if src in info:
+            stats.setdefault(dst, info[src])
     payload = {
         "generated_at": _clean(generated_at),
+        "offer_type": offer_type,
+        "modes": list(modes or [offer_type]),
         "defaults": _clean(defaults),
         "tax": _clean(tax_tables or {}, 6),
         "scoring": _clean(info.get("scoring") or {}, 6),
         "stats": _clean({k: v for k, v in stats.items() if k != "generated_at"}, 3),
         "listings": listings_records(df if df is not None else pd.DataFrame()),
     }
-    (dist / "data.json").write_text(
+    (dist / profile(offer_type).data_file).write_text(
         json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
         encoding="utf-8",
     )

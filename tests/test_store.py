@@ -16,7 +16,7 @@ OLD_CSV = Path(__file__).resolve().parent / "fixtures" / "homegate_listings_samp
 
 def mk(pid, rent, search="lugano", **kw):
     return Listing(portal="homegate", portal_id=str(pid), url=f"https://x/{pid}",
-                   search=search, rent_gross=rent, categories=["APARTMENT", "FLAT"], **kw)
+                   search=search, price=rent, categories=["APARTMENT", "FLAT"], **kw)
 
 
 @pytest.fixture
@@ -50,9 +50,9 @@ def test_two_runs_history(store):
     df = store.load_frame().set_index("portal_id")
     assert len(df) == 4
     a = df.loc["1"]
-    assert a["rent_gross"] == 1800
-    assert a["first_rent"] == 2000
-    assert a["min_rent"] == 1800
+    assert a["price"] == 1800
+    assert a["first_price"] == 2000
+    assert a["min_price"] == 1800
     assert a["price_drop_pct"] == pytest.approx(10.0)
     assert a["days_on_market"] == pytest.approx(10.0)
     assert a["n_observations"] == 2
@@ -138,7 +138,7 @@ def test_import_csv(store, tmp_path):
     df = store.load_frame().set_index("portal_id")
     first = rows[0]
     got = df.loc[first["id"]]
-    assert got["rent_gross"] == float(first["rent_gross"])
+    assert got["price"] == float(first["rent_gross"])
     assert got["search"] == first["search"]
     assert got["first_seen"].startswith("2026-10-01")
     assert got["categories"] == first["categories"].split("|")
@@ -204,7 +204,7 @@ def test_run_scrape_all_failed(tmp_path, monkeypatch):
 def test_alt_ids_roundtrip(store):
     r = store.start_run()
     ff = Listing(portal="flatfox", portal_id="86", url="https://flatfox.ch/86/", search="flatfox-lugano",
-                 rent_gross=1500, alt_ids={"homegate": "4001"})
+                 price=1500, alt_ids={"homegate": "4001"})
     store.record(r, [ff, mk(1, 1000)])
     df = store.load_frame().set_index("key")
     assert df.loc["flatfox:86", "alt_ids"] == {"homegate": "4001"}
@@ -230,11 +230,11 @@ def test_migrates_v1_database_in_place(tmp_path):
     conn.close()
 
     s = Store(path)
-    assert s.schema_version == SCHEMA_VERSION == 3
+    assert s.schema_version == SCHEMA_VERSION == 5
     cols = {r[1] for r in s.conn.execute("PRAGMA table_info(listings)")}
     assert "alt_ids" in cols
     df = s.load_frame()
-    assert len(df) == 1 and df.loc[0, "alt_ids"] == {} and df.loc[0, "rent_gross"] == 1000
+    assert len(df) == 1 and df.loc[0, "alt_ids"] == {} and df.loc[0, "price"] == 1000
     # old rows keep working with new writes
     r = s.start_run()
     s.record(r, [mk(1, 900, alt_ids={"flatfox": "5"})])
@@ -254,7 +254,7 @@ def test_run_scrape_http_only_never_opens_browser(tmp_path, monkeypatch):
 
         def scrape(self, page, spec, cfg):
             assert page is None
-            yield Listing(portal="httponly", portal_id="1", url="u", search=spec.label, rent_gross=1000)
+            yield Listing(portal="httponly", portal_id="1", url="u", search=spec.label, price=1000)
 
     monkeypatch.setitem(registry.PORTALS, "httponly", HttpOnly)
     opened = []
@@ -279,7 +279,7 @@ def test_run_scrape_browser_failure_only_hits_browser_searches(tmp_path, monkeyp
             return "x"
 
         def scrape(self, page, spec, cfg):
-            yield Listing(portal="httponly", portal_id=spec.label, url="u", search=spec.label, rent_gross=1000)
+            yield Listing(portal="httponly", portal_id=spec.label, url="u", search=spec.label, price=1000)
 
     monkeypatch.setitem(registry.PORTALS, "httponly", HttpOnly)
     attempts = []
@@ -299,3 +299,23 @@ def test_run_scrape_browser_failure_only_hits_browser_searches(tmp_path, monkeyp
     assert by["ff"]["status"] == "ok"
     assert by["hg1"]["status"] == by["hg2"]["status"] == "error"
     assert attempts == [1]  # launch failure remembered, not retried per search
+
+
+def test_price_change_and_history(store):
+    days = ["2026-11-01", "2026-11-05", "2026-11-09", "2026-11-13"]
+    prices = {1: [2000, 2000, 1900, 1900], 2: [1500, 1600, 1600, 1600], 3: [1800, 1800, 1800, 1800]}
+    for i, day in enumerate(days):
+        ts = f"{day}T06:00:00+00:00"
+        r = store.start_run(started_at=ts)
+        store.record(r, [mk(pid, p[i]) for pid, p in prices.items()], seen_at=ts)
+        store.record_search(r, "lugano", "ok", 3)
+        store.finish_run(r, "ok", 3, [])
+    df = store.load_frame().set_index("portal_id")
+    assert df.loc["1", "price_change_pct"] == pytest.approx(-5.0)
+    assert df.loc["2", "price_change_pct"] == pytest.approx(100 / 15)
+    assert df.loc["3", "price_change_pct"] == 0
+    assert df.loc["1", "price_drop_pct"] == pytest.approx(5.0) and df.loc["2", "price_drop_pct"] == 0
+    # change points + latest sighting; an unchanged price is one point per first/last day
+    assert df.loc["1", "price_history"] == [["2026-11-01", 2000], ["2026-11-09", 1900], ["2026-11-13", 1900]]
+    assert df.loc["2", "price_history"] == [["2026-11-01", 1500], ["2026-11-05", 1600], ["2026-11-13", 1600]]
+    assert df.loc["3", "price_history"] == [["2026-11-01", 1800], ["2026-11-13", 1800]]

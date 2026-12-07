@@ -1,4 +1,11 @@
-"""End-to-end analysis: Store frame -> scored listings + summary info."""
+"""End-to-end analysis: Store frame -> scored listings + summary info.
+
+Runs once per offer type. Rentals ("rent") are priced per month. Flats for sale
+("buy", price = asking price in CHF) get a fair *price* from the same
+hedonic + comparables model fit on sale listings, and an estimated monthly
+rent from the rent model fit on the rentals (`est_rent_month`), which gives
+the gross yield `gross_yield_pct` = 12 * est_rent_month / price * 100.
+"""
 
 from __future__ import annotations
 
@@ -9,8 +16,9 @@ import numpy as np
 import pandas as pd
 
 from flatprice.analysis.clean import _to_bool, clean
-from flatprice.analysis.fair_rent import fit_fair_rent
+from flatprice.analysis.fair_price import fit_fair_price
 from flatprice.analysis.score import score
+from flatprice.offers import OfferProfile, profile
 
 
 def _jsonable(v: Any) -> Any:
@@ -78,31 +86,38 @@ def compute_tax(df: pd.DataFrame, config) -> tuple[pd.DataFrame, dict]:
                             "taxable_income": tp.taxable_income, "taxable_wealth": tp.taxable_wealth}}
 
 
-def _group_stats(df: pd.DataFrame, by: list[str]) -> list[dict]:
+def _group_stats(df: pd.DataFrame, by: list[str], prof: OfferProfile) -> list[dict]:
     d = df[df[by[0]].notna()]
     if d.empty:
         return []
     clean_d = d.assign(_deal=d["deal_pct"].where(~d["suspicious"]))
     g = clean_d.groupby(by, dropna=False)
-    out = pd.DataFrame({
+    price = "median_price" if prof.is_buy else "median_rent"
+    cols = {
         "listings": g.size(),
-        "median_rent": g["rent_gross"].median(),
+        price: g["price"].median(),
         "median_chf_m2": g["chf_per_m2"].median(),
         "median_deal_pct": g["_deal"].median(),
-        "multiplier": g["tax_multiplier"].median(),
-        "tax_delta_month": g["tax_delta_month"].median(),
-    }).reset_index().sort_values("listings", ascending=False)
-    for c in ["median_rent", "median_chf_m2", "median_deal_pct", "tax_delta_month"]:
-        out[c] = out[c].round(1)
+    }
+    if prof.is_buy and "gross_yield_pct" in d.columns:
+        cols["median_yield_pct"] = g["gross_yield_pct"].median()
+    cols["multiplier"] = g["tax_multiplier"].median()
+    cols["tax_delta_month"] = g["tax_delta_month"].median()
+    out = pd.DataFrame(cols).reset_index().sort_values("listings", ascending=False)
+    for c in [price, "median_chf_m2", "median_deal_pct", "median_yield_pct", "tax_delta_month"]:
+        if c in out.columns:
+            out[c] = out[c].round(2 if c == "median_yield_pct" else 1)
     return _records(out)
 
 
-def analyze(frame: pd.DataFrame, config, active_only: bool = True) -> tuple[pd.DataFrame, dict]:
-    """dedupe -> clean -> geo.assign_municipality -> geo.assign_area -> fit_fair_rent -> tax -> score.
+def _of_type(frame: pd.DataFrame, offer_type: str) -> pd.DataFrame:
+    if "offer_type" not in frame.columns:
+        return frame if offer_type == "rent" else frame.iloc[0:0]
+    return frame[frame["offer_type"].fillna("rent") == offer_type]
 
-    Cross-portal duplicates are collapsed first (on active rows when
-    `active_only`), so one flat counts once in the model and the comparables.
-    """
+
+def _prepare(frame: pd.DataFrame, active_only: bool, offer_type: str) -> tuple[pd.DataFrame, dict, int]:
+    """active filter -> dedupe -> clean -> municipality / area. Returns (df, dedup_info, n_input)."""
     from flatprice import geo  # lazy for monkeypatching
     from flatprice.dedup import dedupe, summary as dedup_summary
 
@@ -111,20 +126,80 @@ def analyze(frame: pd.DataFrame, config, active_only: bool = True) -> tuple[pd.D
         frame = frame[frame["active"].map(_to_bool)]
     deduped = dedupe(frame)
     dedup_info = dedup_summary(frame, deduped)
-    df = clean(deduped, active_only=active_only)
-    n_clean = int(len(df))
-    if n_clean == 0:
-        raise ValueError(
-            f"No usable listings after cleaning ({n_input} in input, active_only={active_only})."
-        )
+    df = clean(deduped, active_only=active_only, offer_type=offer_type)
+    if df.empty:
+        return df, dedup_info, n_input
     df = geo.assign_municipality(df)
     df = geo.assign_area(df)
     for c in ["municipality_bfs", "municipality", "area", "dist_center_km"]:
         if c not in df.columns:
             df[c] = np.nan
-    df, model_info = fit_fair_rent(df, min_listings=config.scoring.min_listings_for_model)
+    return df, dedup_info, n_input
+
+
+def estimate_rent(df: pd.DataFrame, rent_frame: pd.DataFrame | None, config,
+                  active_only: bool = True) -> tuple[pd.DataFrame, dict]:
+    """Estimated monthly gross rent of flats for sale (from the rent model fit on
+    `rent_frame`) and their gross yield. Adds est_rent_month, est_rent_sigma_log,
+    est_rent_confidence and gross_yield_pct (NaN without enough rentals)."""
+    df = df.copy()
+    for c in ["est_rent_month", "est_rent_sigma_log", "gross_yield_pct"]:
+        df[c] = np.nan
+    df["est_rent_confidence"] = None
+    info: dict = {"n_rentals": 0}
+    if rent_frame is None or rent_frame.empty or df.empty:
+        return df, info
+    rents, _, _ = _prepare(_of_type(rent_frame, "rent"), active_only, "rent")
+    info["n_rentals"] = int(len(rents))
+    if rents.empty:
+        return df, info
+    rents = rents.assign(_predict_only=False)
+    targets = df.assign(price=np.nan, price_net=np.nan, chf_per_m2=np.nan, data_suspect=False,
+                        _predict_only=True)
+    keep = [c for c in rents.columns if c in targets.columns]
+    combined = pd.concat([rents, targets[keep]], ignore_index=True)
+    out, model = fit_fair_price(combined, min_listings=config.scoring.min_listings_for_model)
+    est = out.iloc[len(rents):].reset_index(drop=True)
+    if "key" in df.columns and est["key"].astype(str).tolist() != df["key"].astype(str).tolist():
+        raise RuntimeError("rent estimate rows out of order")  # fit_fair_price keeps row order
+    df["est_rent_month"] = est["fair_price"].to_numpy(float)
+    df["est_rent_sigma_log"] = est["fair_sigma_log"].to_numpy(float)
+    df["est_rent_confidence"] = est["model_confidence"].to_numpy(object)
+    price = pd.to_numeric(df["price"], errors="coerce")
+    df["gross_yield_pct"] = df["est_rent_month"] * 12 / price.where(price > 0) * 100
+    info.update({"method": model.get("method"), "r2": model.get("r2"), "rmse_log": model.get("rmse_log"),
+                 "n_train": model.get("n"), "with_estimate": int(df["est_rent_month"].notna().sum())})
+    return df, info
+
+
+def analyze(frame: pd.DataFrame, config, active_only: bool = True, offer_type: str = "rent",
+            rent_frame: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
+    """dedupe -> clean -> geo.assign_municipality -> geo.assign_area -> fit_fair_price -> tax -> score.
+
+    Only listings of `offer_type` are analysed. Cross-portal duplicates are
+    collapsed first (on active rows when `active_only`), so one flat counts
+    once in the model and the comparables. For "buy", `rent_frame` (the
+    rentals, defaults to `frame`) feeds the estimated rent / gross yield.
+    """
+    from flatprice.config import scoring_for
+
+    prof = profile(offer_type)
+    if prof.is_buy and rent_frame is None:
+        rent_frame = frame
+    scoring_cfg = scoring_for(config, offer_type)
+    df, dedup_info, n_input = _prepare(_of_type(frame, offer_type), active_only, offer_type)
+    n_clean = int(len(df))
+    if n_clean == 0:
+        raise ValueError(
+            f"No usable {offer_type} listings after cleaning ({n_input} in input, active_only={active_only})."
+        )
+    df, model_info = fit_fair_price(df, min_listings=scoring_cfg.min_listings_for_model,
+                                   scam_max_price=prof.scam_max_price)
+    rent_info = None
+    if prof.is_buy:
+        df, rent_info = estimate_rent(df, rent_frame, config, active_only)
     df, tax_info = compute_tax(df, config)
-    df, scoring_info = score(df, config.scoring.weights)
+    df, scoring_info = score(df, scoring_cfg.weights, offer_type=offer_type)
 
     from flatprice.quality import frame_counts
 
@@ -140,7 +215,7 @@ def analyze(frame: pd.DataFrame, config, active_only: bool = True) -> tuple[pd.D
             "scored": int(df["score"].notna().sum()),
             "model_high": int((df["model_confidence"] == "high").sum()),
             "model_low": int((df["model_confidence"] == "low").sum()),
-            "no_fair_rent": int(df["fair_rent"].isna().sum()),
+            "no_fair_price": int(df["fair_price"].isna().sum()),
             "with_tax": int(df["tax_delta_month"].notna().sum()),
             "verdicts": {k: int(v) for k, v in df.loc[~df["suspicious"], "verdict"].value_counts().items()},
             "kinds": {k: int(v) for k, v in df["listing_kind"].value_counts().items()},
@@ -149,10 +224,13 @@ def analyze(frame: pd.DataFrame, config, active_only: bool = True) -> tuple[pd.D
         "dedup": dedup_info,
         "model": model_info,
         "tax": tax_info,
-        "weights": dict(config.scoring.weights),
+        "weights": dict(scoring_cfg.weights),
+        "offer_type": offer_type,
         "stats": {
-            "municipalities": _group_stats(df, ["municipality", "municipality_bfs"]),
-            "areas": _group_stats(df, ["area"]),
+            "municipalities": _group_stats(df, ["municipality", "municipality_bfs"], prof),
+            "areas": _group_stats(df, ["area"], prof),
         },
     }
+    if rent_info is not None:
+        info["rent_estimate"] = rent_info
     return df, info

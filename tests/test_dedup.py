@@ -9,8 +9,8 @@ def row(portal, pid, rent=2000.0, lat=46.0, lon=8.95, rooms=3.5, m2=80.0, **kw):
     base = {
         "key": f"{portal}:{pid}", "portal": portal, "portal_id": str(pid),
         "url": f"https://{portal}.example/{pid}", "search": portal, "title": "Appartamento",
-        "street": "Via X 1", "latitude": lat, "longitude": lon, "rent_gross": rent,
-        "rent_net": None, "rooms": rooms, "living_space_m2": m2, "floor": None, "year_built": None,
+        "street": "Via X 1", "latitude": lat, "longitude": lon, "price": rent,
+        "price_net": None, "rooms": rooms, "living_space_m2": m2, "floor": None, "year_built": None,
         "image_url": None, "has_balcony": None, "has_parking": None, "has_elevator": None,
         "pets_allowed": None, "alt_ids": {}, "active": True,
         "first_seen": "2026-11-10T06:00:00+00:00", "last_seen": "2026-11-20T06:00:00+00:00",
@@ -43,11 +43,11 @@ def test_alt_id_collapses_to_homegate():
     assert c["n_sources"] == 2 and c["dup_rule"] == "id"
     assert [s["portal"] for s in c["sources"]] == ["homegate", "flatfox"]
     assert c["sources"][1] == {"portal": "flatfox", "key": "flatfox:86000001",
-                               "url": "https://flatfox.example/86000001", "rent_gross": 1950.0, "active": True}
+                               "url": "https://flatfox.example/86000001", "price": 1950.0, "active": True}
     assert c["first_seen"] == "2026-11-01T06:00:00+00:00"
     assert c["days_on_market"] == 25  # max over the group
     assert c["price_drop_pct"] == 5.0  # canonical row's
-    assert c["rent_gross"] == 2000  # canonical price kept: the copies agree
+    assert c["price"] == 2000  # canonical price kept: the copies agree
     assert c["data_corrected"] is None
     assert out.loc["homegate:999", "n_sources"] == 1
     assert out.loc["homegate:999", "sources"][0]["key"] == "homegate:999"
@@ -139,7 +139,7 @@ def test_summary_and_frame_without_optional_columns():
     df = pd.DataFrame({"portal": ["homegate", "flatfox"], "portal_id": ["1", "2"],
                        "latitude": [46.0, 46.0], "longitude": [8.95, 8.95],
                        "rooms": [3.5, 3.5], "living_space_m2": [np.nan, np.nan],
-                       "rent_gross": [1000.0, 1000.0]})
+                       "price": [1000.0, 1000.0]})
     out = dedupe(df)
     assert len(out) == 1 and out.iloc[0]["key"] == "homegate:1"
     s = summary(df, out)

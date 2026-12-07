@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ticino Flat Deals</title>
-  <meta name="description" content="Rental flats in Ticino scored by value, municipal tax and time on market.">
+  <meta name="description" content="Flats for rent and for sale in Ticino scored by value, municipal tax and time on market.">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b7a55'/%3E%3Cpath d='M8 16 16 9l8 7v8h-5v-5h-6v5H8z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,6 +31,10 @@
         <p class="meta" id="meta">Loading…</p>
       </div>
     </div>
+    <nav class="mode-switch" id="mode-switch" aria-label="Offer type" hidden>
+      <a href="./" data-mode="rent">Rent</a>
+      <a href="./?mode=buy" data-mode="buy">Buy</a>
+    </nav>
     <dl class="stats" id="stats" aria-live="polite">
       <div class="stat"><dt>Listings shown</dt><dd id="st-count">–</dd></div>
       <div class="stat stat-great"><dt>Great deals</dt><dd id="st-great">–</dd></div>
@@ -82,11 +86,11 @@
         <details class="panel">
           <summary>More filters</summary>
           <div class="grid">
-            <label>Rent min <input type="number" name="rent_min" min="0" step="50" inputmode="numeric"></label>
-            <label>Rent max <input type="number" name="rent_max" min="0" step="50" inputmode="numeric"></label>
+            <label><span class="t-price">Rent</span> min <input type="number" name="price_min" min="0" step="50" inputmode="numeric"></label>
+            <label><span class="t-price">Rent</span> max <input type="number" name="price_max" min="0" step="50" inputmode="numeric"></label>
             <label>Rooms ≥ <input type="number" name="rooms_min" min="0" step="0.5" inputmode="decimal"></label>
             <label>m² ≥ <input type="number" name="m2_min" min="0" step="5" inputmode="numeric"></label>
-            <label>Furnished
+            <label class="rent-only">Furnished
               <select name="furnished">
                 <option value="any">any</option>
                 <option value="yes">yes</option>
@@ -125,6 +129,7 @@
           <label class="slider">Tax <input type="range" name="w_tax" min="0" max="1" step="0.05"><output></output></label>
           <label class="slider">Price drop <input type="range" name="w_price_drop" min="0" max="1" step="0.05"><output></output></label>
           <label class="slider">Market time <input type="range" name="w_market_time" min="0" max="1" step="0.05"><output></output></label>
+          <label class="slider buy-only" title="Gross yield: estimated rent (from the rent model) × 12 / price">Yield <input type="range" name="w_yield" min="0" max="1" step="0.05"><output></output></label>
           <div class="wide row">
             <button type="button" id="reset-settings">Reset to defaults</button>
             <button type="button" id="share">Copy share link</button>

@@ -21,7 +21,7 @@ comma-separated list of reasons:
   every poisoned listing; catches a changed factor).
 - ``xportal_mismatch``: a trusted portal's copy of the same flat (Flatfox
   ``smg_id`` -> homegate id) observed within ``xportal_max_days`` has a rent
-  more than ``xportal_rent_tolerance`` apart, or different rooms.
+  more than ``xportal_price_tolerance`` apart, or different rooms.
 - ``page_poisoned``: an observation with nothing to compare against (new
   listing, no twin) on a result page where most comparable observations are
   flagged.
@@ -43,7 +43,7 @@ import pandas as pd
 
 from flatprice.config import QualityConfig
 
-RENT_CHANGE = 0.005  # relative rent change that counts as "changed"
+PRICE_CHANGE = 0.005  # relative rent change that counts as "changed"
 ROUNDING_CHF = 5.0  # perturbed rents are rounded to CHF 10: +-5 slack on the ratio
 REASON_LABELS = {
     "rooms_jump": "rooms +-1 with a rent change",
@@ -71,9 +71,9 @@ def _num(v: Any) -> Optional[float]:
     return None if f != f else f
 
 
-def _rent(o: dict) -> Optional[float]:
-    g = _num(o.get("rent_gross"))
-    return g if g is not None else _num(o.get("rent_net"))
+def _price(o: dict) -> Optional[float]:
+    g = _num(o.get("price"))
+    return g if g is not None else _num(o.get("price_net"))
 
 
 def _split(flag: Optional[str]) -> set[str]:
@@ -86,24 +86,24 @@ def join_reasons(reasons: set[str]) -> Optional[str]:
 
 def snapshot(listing) -> dict:
     """The per-observation values the rules look at, from a Listing."""
-    return {"rent_gross": listing.rent_gross, "rent_net": listing.rent_net, "rooms": listing.rooms}
+    return {"price": listing.price, "price_net": listing.price_net, "rooms": listing.rooms}
 
 
 # --------------------------------------------------------------------------- #
 # Pure rules
 # --------------------------------------------------------------------------- #
 
-def match_ratio(prev_rent: Optional[float], cur_rent: Optional[float],
+def match_ratio(prev_price: Optional[float], cur_price: Optional[float],
                 cfg: Optional[QualityConfig] = None) -> Optional[tuple[str, int]]:
     """(reason, +1) if cur/prev ~ a poison ratio, (reason, -1) if ~ its inverse, else None.
 
     Tolerance: ``ratio_tolerance`` plus CHF 5 of rounding on the larger rent.
     """
     cfg = config_or_default(cfg)
-    if not prev_rent or not cur_rent or prev_rent <= 0 or cur_rent <= 0:
+    if not prev_price or not cur_price or prev_price <= 0 or cur_price <= 0:
         return None
-    r = cur_rent / prev_rent
-    tol = cfg.ratio_tolerance + ROUNDING_CHF / max(prev_rent, cur_rent)
+    r = cur_price / prev_price
+    tol = cfg.ratio_tolerance + ROUNDING_CHF / max(prev_price, cur_price)
     for ratio in cfg.poison_ratios:
         if ratio <= 0:
             continue
@@ -115,13 +115,13 @@ def match_ratio(prev_rent: Optional[float], cur_rent: Optional[float],
 
 
 def _close(a: Optional[float], b: Optional[float]) -> bool:
-    return a is not None and b is not None and abs(a - b) <= RENT_CHANGE * max(a, b)
+    return a is not None and b is not None and abs(a - b) <= PRICE_CHANGE * max(a, b)
 
 
 def temporal_flags(obs: list[dict], cfg: Optional[QualityConfig] = None) -> list[set[str]]:
     """Temporal reasons for one listing's observations in chronological order.
 
-    Each item has rent_gross, rent_net, rooms and optionally ``fixed`` (reasons
+    Each item has price, price_net, rooms and optionally ``fixed`` (reasons
     from other rules: such an observation is never trusted and never clears an
     earlier one via the inverse ratio). Returns one set of temporal reasons per
     observation.
@@ -144,8 +144,8 @@ def temporal_flags(obs: list[dict], cfg: Optional[QualityConfig] = None) -> list
         if j is None:
             continue
         p = obs[j]
-        pr, cr = _rent(p), _rent(o)
-        changed = pr is not None and cr is not None and abs(cr / pr - 1) > RENT_CHANGE
+        pr, cr = _price(p), _price(o)
+        changed = pr is not None and cr is not None and abs(cr / pr - 1) > PRICE_CHANGE
         up: set[str] = set()
         down: set[str] = set()
         m = match_ratio(pr, cr, cfg)
@@ -154,14 +154,14 @@ def temporal_flags(obs: list[dict], cfg: Optional[QualityConfig] = None) -> list
         pro, cro = _num(p.get("rooms")), _num(o.get("rooms"))
         if changed and pro is not None and cro is not None and abs(abs(cro - pro) - 1) < 1e-9:
             (up if cro > pro else down).add("rooms_jump")
-        if changed and cr > pr and _num(p.get("rent_net")) is not None and _num(o.get("rent_net")) is None:
+        if changed and cr > pr and _num(p.get("price_net")) is not None and _num(o.get("price_net")) is None:
             up.add("net_dropped")
         if up:
             reasons[i] |= up
         elif down and not fixed:
             # The earlier, inflated observation(s) at that rent are the poisoned ones.
             ref, k = pr, j
-            while k is not None and _close(_rent(obs[k]), ref):
+            while k is not None and _close(_price(obs[k]), ref):
                 reasons[k] |= down
                 k = prev_trusted(k)
     return reasons
@@ -169,7 +169,7 @@ def temporal_flags(obs: list[dict], cfg: Optional[QualityConfig] = None) -> list
 
 def record_flag(history: list[dict], snap: dict, cfg: Optional[QualityConfig] = None) -> Optional[str]:
     """Temporal flag for a new observation `snap` given the listing's earlier
-    observations (dicts with rent_gross, rent_net, rooms, flag)."""
+    observations (dicts with price, price_net, rooms, flag)."""
     obs = [{**h, "fixed": _split(h.get("flag"))} for h in history] + [dict(snap)]
     return join_reasons(temporal_flags(obs, cfg)[-1])
 
@@ -178,10 +178,10 @@ def xportal_mismatch(checked: dict, reference: dict, cfg: Optional[QualityConfig
     """True if two copies of the same flat disagree: rent (gross vs gross, else
     net vs net) more than the tolerance apart, or both have rooms and they differ."""
     cfg = config_or_default(cfg)
-    for field in ("rent_gross", "rent_net"):
+    for field in ("price", "price_net"):
         a, b = _num(checked.get(field)), _num(reference.get(field))
         if a is not None and b is not None and a > 0 and b > 0:
-            if abs(a - b) > cfg.xportal_rent_tolerance * min(a, b):
+            if abs(a - b) > cfg.xportal_price_tolerance * min(a, b):
                 return True
             break
     ra, rb = _num(checked.get("rooms")), _num(reference.get("rooms"))
@@ -204,7 +204,7 @@ def _alt_ids(s: Any) -> dict:
 
 def compute_flags(obs: pd.DataFrame, cfg: Optional[QualityConfig] = None) -> dict[int, set[str]]:
     """Reasons per observation id (``rid``) for an observation frame with columns
-    rid, key, run_id, seen_at, rent_gross, rent_net, rooms, page, portal, search, alt_ids
+    rid, key, run_id, seen_at, price, price_net, rooms, page, portal, search, alt_ids
     and optionally run_status (seed observations carry the import time, not the
     time the data was scraped, so they are skipped by the cross-portal rule)."""
     cfg = config_or_default(cfg)
@@ -243,8 +243,8 @@ def compute_flags(obs: pd.DataFrame, cfg: Optional[QualityConfig] = None) -> dic
         for i, r in enumerate(rows):
             reasons[int(r["rid"])] |= t[i]
         for i, r in enumerate(rows):
-            if _rent(r) is not None and any(
-                    not reasons[int(rows[k]["rid"])] and _rent(rows[k]) is not None for k in range(i)):
+            if _price(r) is not None and any(
+                    not reasons[int(rows[k]["rid"])] and _price(rows[k]) is not None for k in range(i)):
                 basis.add(int(r["rid"]))
 
     # 3. page: unverifiable observations on a mostly-flagged result page
@@ -268,7 +268,7 @@ def apply(store, cfg: Optional[QualityConfig] = None) -> dict:
     cfg = config_or_default(cfg)
     conn = store.conn
     obs = pd.read_sql_query(
-        "SELECT o.rowid AS rid, o.run_id, o.listing_key AS key, o.seen_at, o.rent_gross, o.rent_net, "
+        "SELECT o.rowid AS rid, o.run_id, o.listing_key AS key, o.seen_at, o.price, o.price_net, "
         "o.rooms, o.page, o.flag AS old_flag, l.portal, l.search, l.alt_ids, r.status AS run_status "
         "FROM observations o JOIN listings l ON l.key = o.listing_key JOIN runs r ON r.id = o.run_id",
         conn,
@@ -320,7 +320,7 @@ def frame_counts(df: pd.DataFrame) -> dict:
         "flagged_listings": int(col("data_flag").notna().sum()),
         "corrected_history": int((corrected == "history").sum()),
         "corrected_flatfox": int((corrected == "flatfox").sum()),
-        "rent_from_history": int((corrected == "history_rent").sum()),
+        "price_from_history": int((corrected == "history_price").sum()),
         "data_suspect": int(col("data_suspect", False).fillna(False).astype(bool).sum()),
     }
 
@@ -342,6 +342,6 @@ def format_report(report: dict, counts: Optional[dict] = None, cfg: Optional[Qua
         lines.append(f"listings (active, after dedup): {counts['flagged_listings']} with a flagged latest "
                      f"price; corrected from history: {counts['corrected_history']}, from flatfox: "
                      f"{counts['corrected_flatfox']}; still data_suspect: {counts['data_suspect']} "
-                     f"(of which {counts['rent_from_history']} have the rent restored from history "
+                     f"(of which {counts['price_from_history']} have the rent restored from history "
                      f"but unverified rooms/m2)")
     return "\n".join(lines)

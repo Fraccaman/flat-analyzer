@@ -16,7 +16,7 @@ def _df():
         "title": ["Nice flat", "Other", None],
         "latitude": [46.0012345678, 46.01, np.nan],
         "longitude": [8.95, 8.96, np.nan],
-        "rent_gross": [1500.0, 2000.123456, np.nan],
+        "price": [1500.0, 2000.123456, np.nan],
         "living_space_m2": [50.0, 80.0, 0.0],
         "rooms": [2.5, 3.5, np.nan],
         "floor": [1.0, np.nan, 3.0],
@@ -58,10 +58,10 @@ def test_build_site(tmp_path):
     assert a["key"] == "homegate:1" and c["key"] == "flatfox:x"
     assert "unrelated_column" not in a
     assert a["latitude"] == 46.001235  # coords keep 6 decimals
-    assert b["rent_gross"] == 2000.12
+    assert b["price"] == 2000.12
     assert a["chf_per_m2"] == 30  # derived when missing
     assert c["chf_per_m2"] is None  # 0 m2 -> null
-    assert c["latitude"] is None and c["rent_gross"] is None and c["title"] is None
+    assert c["latitude"] is None and c["price"] is None and c["title"] is None
     assert b["deal_pct"] is None  # inf -> null
     assert a["floor"] == 1 and isinstance(a["floor"], int) and b["floor"] is None
     assert a["municipality_bfs"] == 5192 and b["municipality_bfs"] is None
@@ -78,8 +78,8 @@ def test_build_site(tmp_path):
 def test_build_site_minimal(tmp_path, monkeypatch):
     import flatprice.site.build as b
     monkeypatch.setattr(b, "GEOJSON_SRC", tmp_path / "missing.geojson")
-    dist = build_site(pd.DataFrame({"rent_gross": [1000]}), None, None, tmp_path / "d")
+    dist = build_site(pd.DataFrame({"price": [1000]}), None, None, tmp_path / "d")
     data = json.loads((dist / "data.json").read_text())
-    assert data["listings"] == [{"key": "0", "rent_gross": 1000}]
+    assert data["listings"] == [{"key": "0", "price": 1000}]
     assert isinstance(data["tax"], dict) and data["stats"] == {}
     assert not (dist / "municipalities.geojson").exists()

@@ -43,7 +43,7 @@ def test_normalize_all_fixture_items(state):
         assert l.url == f"https://www.homegate.ch/affittare/{lid}"
         assert l.search == "paradiso"
         assert l.title
-        assert l.rent_gross is None or l.rent_gross > 0
+        assert l.price is None or l.price > 0
         assert isinstance(l.categories, list)
         assert l.raw == item
         if l.image_url is not None:
@@ -57,7 +57,7 @@ def test_normalize_fields(state):
     assert l.rooms == src["characteristics"].get("numberOfRooms")
     assert l.latitude == src["address"]["geoCoordinates"]["latitude"]
     assert l.locality == src["address"].get("locality", "")
-    assert l.rent_gross == src["prices"]["rent"].get("gross")
+    assert l.price == src["prices"]["rent"].get("gross")
 
 
 def _item(**over):
@@ -99,9 +99,9 @@ def test_furnished_detection():
 def test_interval_conversion_and_filtering():
     yearly = _item(prices={"rent": {"gross": 24000, "interval": "YEAR"}})
     assert is_rent_listing(yearly)
-    assert normalize(yearly, "s").rent_gross == 2000
+    assert normalize(yearly, "s").price == 2000
     weekly = _item(prices={"rent": {"gross": 300, "interval": "WEEK"}})
-    assert normalize(weekly, "s").rent_gross == pytest.approx(1300)
+    assert normalize(weekly, "s").price == pytest.approx(1300)
     assert not is_rent_listing(_item(prices={"rent": {"gross": 80, "interval": "DAY"}}))
     assert not is_rent_listing(_item(offerType="BUY"))
 
@@ -109,7 +109,7 @@ def test_interval_conversion_and_filtering():
 def test_build_urls():
     hg = Homegate()
     spec = SearchSpec(label="x", locations=["lugano", "Paradiso"], rooms_min=2.5,
-                      rooms_max=4, rent_max=2500, size_min=60)
+                      rooms_max=4, price_max=2500, size_min=60)
     urls = hg.build_urls(spec)
     assert urls == [
         "https://www.homegate.ch/affittare/appartamento/luogo-lugano/lista-annunci?ac=2.5&ad=4&ah=2500&ak=60",
@@ -139,3 +139,15 @@ def test_parse_proxy():
     assert parse_proxy("user:p%40ss@proxy.ch:8080") == {
         "server": "http://proxy.ch:8080", "username": "user", "password": "p@ss"}
     assert parse_proxy("socks5://h:1080") == {"server": "socks5://h:1080"}
+
+
+def test_human_pause_adds_occasional_long_pause(monkeypatch):
+    from flatprice.browser import human_pause
+    from flatprice.config import ScrapeConfig
+
+    cfg = ScrapeConfig(delay_seconds=(1, 1), long_pause_chance=1.0, long_pause_seconds=(10, 10))
+    slept = []
+    assert human_pause(cfg, sleep=slept.append) == 11
+    cfg = ScrapeConfig(delay_seconds=(1, 1), long_pause_chance=0.0)
+    assert human_pause(cfg, sleep=slept.append) == 1
+    assert slept == [11, 1]

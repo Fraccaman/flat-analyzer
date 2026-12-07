@@ -48,8 +48,63 @@ searches:
     portal: flatfox
     locations: [porza]
 
+  # Flats for sale (`offer_type: buy`): analysed and published separately from the
+  # rentals (dist/data_buy.json, index.html?mode=buy). Labels must be unique.
+  - label: buy-lugano
+    portal: homegate
+    offer_type: buy
+    locations: [lugano]
+  - label: buy-paradiso
+    portal: homegate
+    offer_type: buy
+    locations: [paradiso]
+  - label: buy-massagno
+    portal: homegate
+    offer_type: buy
+    locations: [massagno]
+  - label: buy-sorengo
+    portal: homegate
+    offer_type: buy
+    locations: [sorengo]
+  - label: buy-bioggio
+    portal: homegate
+    offer_type: buy
+    locations: [bioggio]
+  - label: buy-porza
+    portal: homegate
+    offer_type: buy
+    locations: [porza]
+  - label: flatfox-buy-lugano
+    portal: flatfox
+    offer_type: buy
+    locations: [lugano]
+  - label: flatfox-buy-paradiso
+    portal: flatfox
+    offer_type: buy
+    locations: [paradiso]
+  - label: flatfox-buy-massagno
+    portal: flatfox
+    offer_type: buy
+    locations: [massagno]
+  - label: flatfox-buy-sorengo
+    portal: flatfox
+    offer_type: buy
+    locations: [sorengo]
+  - label: flatfox-buy-bioggio
+    portal: flatfox
+    offer_type: buy
+    locations: [bioggio]
+  - label: flatfox-buy-porza
+    portal: flatfox
+    offer_type: buy
+    locations: [porza]
+
 scrape:
-  delay_seconds: [2.0, 4.0]   # random sleep between page loads
+  delay_seconds: [3.0, 7.0]   # random sleep between page loads
+  long_pause_chance: 0.15     # sometimes linger longer, like a person reading
+  long_pause_seconds: [8.0, 25.0]
+  api_delay_seconds: [1.0, 2.5]  # flatfox JSON API pacing
+  profile_dir: data/browser-profile  # persistent cookies; "" = fresh profile each run
   headless: false             # DataDome blocks headless Chrome
   max_pages_per_search: 50
 
@@ -71,6 +126,18 @@ scoring:
     market_time: 0.10         # long time on market -> negotiable
   min_listings_for_model: 30
 
+# Scoring of flats for sale. Same components, plus `yield`: the gross yield
+# (estimated rent from the rent model x 12 / price). The tax delta is not added
+# to the price; it only counts through the `tax` component.
+scoring_buy:
+  weights:
+    value: 0.45               # price vs hedonic fair price
+    yield: 0.20               # gross yield (estimated rent / price)
+    tax: 0.15
+    price_drop: 0.10
+    market_time: 0.10
+  min_listings_for_model: 30
+
 # Data-quality rules (flatprice/quality.py). Homegate's anti-bot system has been
 # seen serving perturbed data to suspected bots: rent x1.366, one more room,
 # bigger m2. Such observations are flagged and ignored for current values.
@@ -78,6 +145,6 @@ quality:
   poison_ratios: [1.366]      # rent factors to flag (and their inverse)
   ratio_tolerance: 0.006
   trusted_portals: [flatfox]  # reference source for cross-portal checks
-  xportal_rent_tolerance: 0.03
+  xportal_price_tolerance: 0.03
   xportal_max_days: 3
   max_flagged_share: 0.30     # above this a run is "poisoned": listing fields are not updated, scrape exits 2

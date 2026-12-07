@@ -8,6 +8,7 @@ Chromium) with the most obvious automation fingerprint disabled.
 from __future__ import annotations
 
 import os
+import random
 import sys
 import time
 from contextlib import contextmanager
@@ -19,6 +20,8 @@ from flatprice.config import ScrapeConfig
 
 DEBUG_DIR = Path("data/debug")
 LAUNCH_ARGS = ["--disable-blink-features=AutomationControlled"]
+CONTEXT_KWARGS = {"locale": "it-CH", "timezone_id": "Europe/Zurich",
+                  "viewport": {"width": 1366, "height": 900}}
 
 
 def parse_proxy(url: Optional[str]) -> Optional[dict]:
@@ -51,22 +54,57 @@ def open_browser(cfg: ScrapeConfig) -> Iterator["object"]:
         launch_kwargs: dict = {"headless": cfg.headless, "args": LAUNCH_ARGS}
         if proxy:
             launch_kwargs["proxy"] = proxy
+        if cfg.profile_dir:
+            # Persistent profile: a returning visitor with cookies, not a blank
+            # browser every run (DataDome challenges fresh sessions far more).
+            Path(cfg.profile_dir).mkdir(parents=True, exist_ok=True)
+            ctx_kwargs = dict(launch_kwargs, user_data_dir=cfg.profile_dir, **CONTEXT_KWARGS)
+            try:
+                context = p.chromium.launch_persistent_context(channel="chrome", **ctx_kwargs)
+            except Exception as exc:  # no system Chrome installed
+                _fallback_note(exc)
+                context = p.chromium.launch_persistent_context(**ctx_kwargs)
+            try:
+                page = context.pages[0] if context.pages else context.new_page()
+                yield page
+            finally:
+                context.close()
+            return
         try:
             browser = p.chromium.launch(channel="chrome", **launch_kwargs)
         except Exception as exc:  # no system Chrome installed
-            print(f"[browser] system Chrome unavailable ({exc.__class__.__name__}); "
-                  "falling back to bundled Chromium", file=sys.stderr)
+            _fallback_note(exc)
             browser = p.chromium.launch(**launch_kwargs)
         try:
-            context = browser.new_context(
-                locale="it-CH",
-                timezone_id="Europe/Zurich",
-                viewport={"width": 1366, "height": 900},
-            )
+            context = browser.new_context(**CONTEXT_KWARGS)
             page = context.new_page()
             yield page
         finally:
             browser.close()
+
+
+def _fallback_note(exc: Exception) -> None:
+    print(f"[browser] system Chrome unavailable ({exc.__class__.__name__}); "
+          "falling back to bundled Chromium", file=sys.stderr)
+
+
+def human_pause(cfg: ScrapeConfig, sleep=time.sleep) -> float:
+    """Sleep between page loads: usual jitter, sometimes a longer 'reading' pause."""
+    wait = random.uniform(*cfg.delay_seconds)
+    if random.random() < cfg.long_pause_chance:
+        wait += random.uniform(*cfg.long_pause_seconds)
+    sleep(wait)
+    return wait
+
+
+def browse_a_bit(page) -> None:
+    """Scroll down the results like a reader would. Never raises."""
+    try:
+        for _ in range(random.randint(2, 5)):
+            page.mouse.wheel(0, random.randint(300, 900))
+            page.wait_for_timeout(random.randint(250, 900))
+    except Exception:
+        pass
 
 
 def save_debug(page, name: str, directory: Path | str = DEBUG_DIR) -> Optional[Path]:

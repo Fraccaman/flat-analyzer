@@ -145,6 +145,20 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 .stat-great dt, .stat-great dd { color: var(--great-fg); }
 .icon-btn { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border-radius: 50%; flex: none; }
 
+/* rent / buy switch (index.html vs index.html?mode=buy) */
+.mode-switch {
+  display: inline-flex; flex: none; padding: 3px; gap: 2px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px;
+}
+.mode-switch[hidden] { display: none; }
+.mode-switch a {
+  padding: 6px 14px; border-radius: 999px; font-size: .85rem; font-weight: 600;
+  color: var(--muted); text-decoration: none;
+}
+.mode-switch a:hover { color: var(--text); }
+.mode-switch a[aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+body:not(.buy) .buy-only, body.buy .rent-only { display: none; }
+
 /* ---------- layout ---------- */
 .layout {
   display: grid;
@@ -335,6 +349,9 @@ td.c-ad a.src:hover { text-decoration: none; }
 .v-over-t { color: var(--over-fg); }
 .neg { color: var(--great-fg); }
 .pos { color: var(--over-fg); }
+/* signed deltas inside muted sub-lines (td .sub would otherwise win) */
+td .sub.neg, .popup .neg { color: var(--great-fg); }
+td .sub.pos, .popup .pos { color: var(--over-fg); }
 
 /* score ring */
 .score-ring {
@@ -423,7 +440,7 @@ td.c-deal { text-align: left; min-width: 150px; }
 .deal-flags { display: flex; gap: 4px; margin-top: 5px; }
 td.c-saving .amt { font-weight: 700; font-size: .95rem; display: block; }
 td.c-saving .sub, td .sub { display: block; font-size: .72rem; color: var(--muted); font-weight: 500; }
-td.c-rent .amt { font-weight: 700; font-size: .95rem; display: block; }
+td.c-rent .amt, td.c-yield .amt { font-weight: 700; font-size: .95rem; display: block; }
 td.c-score { text-align: center; }
 td.c-place { max-width: 220px; }
 td.c-place .t, td.c-place .s { display: block; overflow: hidden; text-overflow: ellipsis; }
@@ -435,17 +452,15 @@ td.c-ad a:hover { text-decoration: underline; }
 
 /* ---------- map legend & popups ---------- */
 .legend {
-  position: absolute; z-index: 500; left: 10px; bottom: 22px;
+  position: absolute; z-index: 500; left: 8px; bottom: 20px;
   background: var(--surface); color: var(--text);
-  border: 1px solid var(--border); border-radius: 12px;
-  padding: 8px 11px; font-size: .74rem; box-shadow: var(--shadow);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 5px 8px; font-size: .68rem; box-shadow: var(--shadow-sm);
   max-width: calc(100% - 20px);
 }
-.legend .lt { font-weight: 700; margin-bottom: 4px; }
-.legend ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.legend li { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
-.legend .dot { width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .35); flex: none; }
-.legend .lh { color: var(--muted); margin-top: 5px; }
+.legend ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, auto); gap: 2px 10px; }
+.legend li { display: flex; align-items: center; gap: 5px; white-space: nowrap; cursor: help; }
+.legend .dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .35); flex: none; }
 
 .market { overflow-x: auto; padding-bottom: 8px; }
 .market table { font-size: .8rem; }
@@ -454,14 +469,18 @@ td.c-ad a:hover { text-decoration: underline; }
 
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .leaflet-popup-content-wrapper { border-radius: var(--radius); padding: 0; overflow: hidden; }
-.leaflet-popup-content { margin: 0; }
+.leaflet-popup-content {
+  margin: 0;
+  /* --popup-max-h: map height minus pan padding, set in app.js initMap */
+  max-height: var(--popup-max-h, 70vh); overflow-y: auto; overscroll-behavior: contain;
+}
 .leaflet-container { font: inherit; }
 .leaflet-container a.leaflet-popup-close-button { color: #fff; background: rgba(0, 0, 0, .35); border-radius: 50%; width: 22px; height: 22px; top: 6px; right: 6px; font: 16px/22px var(--font); text-align: center; }
 .leaflet-tooltip { background: var(--surface); color: var(--text); border-color: var(--border); border-radius: 8px; box-shadow: var(--shadow-sm); }
 .leaflet-bar a { background: var(--surface); color: var(--text); border-color: var(--border); }
 .leaflet-control-attribution { font-size: .68rem; background: color-mix(in srgb, var(--surface) 80%, transparent) !important; color: var(--muted); }
 .popup { width: 280px; max-width: 76vw; font-size: .84rem; }
-.popup .ph { height: 140px; }
+.popup .ph { height: 110px; }
 .popup .ph.empty { height: 64px; }
 .popup .ph.empty svg { width: 28px; }
 .popup .pb { padding: 12px 14px 14px; }
@@ -523,10 +542,6 @@ td.c-ad a:hover { text-decoration: underline; }
   .toolbar .inline { flex: 1 1 0; }
   .toolbar .inline select { flex: 1; width: 100%; }
   .table-head #deal-note { display: none; }
-  .legend { left: 8px; bottom: 20px; padding: 6px 9px; font-size: .68rem; }
-  .legend .lt, .legend .lh, .legend .hint { display: none; }
-  .legend ul { grid-template-columns: repeat(3, auto); column-gap: 10px; }
-  .legend .dot { width: 9px; height: 9px; }
   .stat { padding: 6px 10px; }
   .stat dd { font-size: 1rem; }
 
@@ -561,7 +576,7 @@ td.c-ad a:hover { text-decoration: underline; }
   #table td.c-saving { grid-area: saving; text-align: right; }
   #table td.c-place { grid-area: place; max-width: none; border-top: 1px solid var(--border); padding-top: 8px; }
   #table td.c-place .t { white-space: nowrap; }
-  #table td.c-size, #table td.c-tax, #table td.c-listed, #table td.c-ad { display: none; }
+  #table td.c-size, #table td.c-tax, #table td.c-yield, #table td.c-listed, #table td.c-ad { display: none; }
   #table td.c-place .s { white-space: normal; }
   #table td.c-place .m { display: inline; }
   .more { width: 100%; }
@@ -571,3 +586,22 @@ td.c-place .m { display: none; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- price history chart (map popup, see history.js) ---------- */
+.hist { margin: 2px 0 6px; }
+.hist-read { margin: 0 0 2px; font-size: .74rem; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.2em; }
+.hist-read b { color: var(--text); font-weight: 700; }
+.hist-svg { display: block; overflow: visible; outline: none; border-radius: 4px; }
+.hist-svg:focus-visible { box-shadow: 0 0 0 2px var(--accent-soft); }
+.hist-axis { stroke: var(--border-strong); stroke-width: 1; }
+.hist-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.hist-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.hist-end { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
+.hist-focus { fill: var(--accent); stroke: var(--surface); stroke-width: 2; pointer-events: none; }
+.hist-cross { stroke: var(--faint); stroke-width: 1; pointer-events: none; }
+.hist-val { fill: var(--text); font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hist-date { fill: var(--muted); font-size: 10px; }
+.hist-hit { fill: transparent; cursor: crosshair; }
+.hist-all { font-size: .74rem; color: var(--muted); margin-top: 2px; }
+.hist-all summary { cursor: pointer; }
+.hist-all .sources small { font-weight: 500; }

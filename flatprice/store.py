@@ -14,19 +14,19 @@ import pandas as pd
 
 from flatprice.models import Listing
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 
 # Listing fields persisted as columns (order = column order in load_frame()).
 LISTING_FIELDS = [
     "portal", "portal_id", "url", "search", "title", "street", "postal_code", "locality",
-    "latitude", "longitude", "rent_gross", "rent_net", "rooms", "living_space_m2", "floor",
+    "latitude", "longitude", "price", "price_net", "rooms", "living_space_m2", "floor",
     "year_built", "is_furnished", "has_balcony", "has_parking", "has_elevator",
-    "pets_allowed", "categories", "image_url", "alt_ids",
+    "pets_allowed", "categories", "image_url", "alt_ids", "offer_type",
 ]
 BOOL_FIELDS = ["is_furnished", "has_balcony", "has_parking", "has_elevator", "pets_allowed"]
 # Fields that keep their first-seen value on upsert (the search label that
 # first found the listing wins; identity fields never change).
-IMMUTABLE_FIELDS = {"portal", "portal_id", "search"}
+IMMUTABLE_FIELDS = {"portal", "portal_id", "search", "offer_type"}
 ACTIVE_STATUSES = ("ok", "partial")
 
 _MIGRATIONS = {
@@ -120,6 +120,17 @@ _MIGRATIONS = {
     DROP TABLE _latest;
     DROP TABLE _pages;
     """,
+    # v4: flats for sale next to rentals (see flatprice.offers).
+    4: """
+    ALTER TABLE listings ADD COLUMN offer_type TEXT NOT NULL DEFAULT 'rent';
+    """,
+    # v5: one asking-price field for both offer types: rent (CHF/month) or sale price (CHF).
+    5: """
+    ALTER TABLE listings RENAME COLUMN rent_gross TO price;
+    ALTER TABLE listings RENAME COLUMN rent_net TO price_net;
+    ALTER TABLE observations RENAME COLUMN rent_gross TO price;
+    ALTER TABLE observations RENAME COLUMN rent_net TO price_net;
+    """,
 }
 # Listing fields that are also snapshotted per observation.
 SNAPSHOT_FIELDS = ["rooms", "living_space_m2", "title"]
@@ -147,6 +158,38 @@ def _to_db(field: str, value):
     if field in BOOL_FIELDS and value is not None:
         return int(bool(value))
     return value
+
+
+def _is_flat(categories: list[str]) -> bool:
+    """Apartment-type ad (no houses, villas, ...); no categories counts as a flat."""
+    return not categories or any("APARTMENT" in c or "FLAT" in c or c in ("STUDIO", "LOFT", "DUPLEX")
+                                 for c in categories)
+
+
+def price_history(obs: pd.DataFrame) -> dict[str, list[list]]:
+    """Per listing key: [[YYYY-MM-DD, price], ...] at every price change, plus the
+    latest sighting (so a step chart reaches the last day the ad was seen).
+
+    `obs`: observations with key, seen_at and price, in time order (pass the
+    trusted ones only). Unchanged sightings are dropped to keep the site data small.
+    """
+    out: dict[str, list[list]] = {}
+    priced = obs[obs["price"].notna()]
+    for key, grp in priced.groupby("key", sort=False):
+        points: list[list] = []
+        tail = None  # latest sighting at an unchanged price
+        for seen, price in zip(grp["seen_at"], grp["price"]):
+            day, value = str(seen)[:10], float(price)
+            value = int(value) if value.is_integer() else round(value, 2)
+            if points and points[-1][1] == value:
+                tail = [day, value]
+                continue
+            points.append([day, value])
+            tail = None
+        if tail and tail[0] != points[-1][0]:
+            points.append(tail)
+        out[key] = points
+    return out
 
 
 class Store:
@@ -241,7 +284,7 @@ class Store:
         )
         upsert = insert + "".join(f", {f} = excluded.{f}" for f in mutable)
         obs = (
-            "INSERT OR REPLACE INTO observations (run_id, listing_key, seen_at, rent_gross, rent_net, "
+            "INSERT OR REPLACE INTO observations (run_id, listing_key, seen_at, price, price_net, "
             "rooms, living_space_m2, title, page, flag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         with self.conn:
@@ -249,14 +292,14 @@ class Store:
                 flag = None
                 if l.portal.lower() not in trusted:
                     history = self.conn.execute(
-                        "SELECT rent_gross, rent_net, rooms, flag FROM observations "
+                        "SELECT price, price_net, rooms, flag FROM observations "
                         "WHERE listing_key = ? AND run_id <> ? ORDER BY seen_at, run_id",
                         (l.key, run_id),
                     ).fetchall()
                     flag = quality.record_flag([dict(r) for r in history], quality.snapshot(l), cfg)
                 values = [l.key, *(_to_db(f, getattr(l, f)) for f in LISTING_FIELDS), seen, seen]
                 self.conn.execute(upsert if update_listings and flag is None else insert, values)
-                self.conn.execute(obs, (run_id, l.key, seen, l.rent_gross, l.rent_net, l.rooms,
+                self.conn.execute(obs, (run_id, l.key, seen, l.price, l.price_net, l.rooms,
                                         l.living_space_m2, l.title or "", l.page, flag))
         return len(listings)
 
@@ -283,33 +326,44 @@ class Store:
             self.conn.executemany("UPDATE runs SET n_flagged = ? WHERE id = ?",
                                   [(int(n), int(r)) for r, n in counts.items()])
 
-    def load_frame(self) -> pd.DataFrame:
+    def load_frame(self, offer_type: Optional[str] = None) -> pd.DataFrame:
         """One row per listing with history-derived metrics.
+
+        `offer_type` ("rent" / "buy") keeps only listings of that type.
 
         `active` (see `_active_keys`): found by the latest run of its search;
         delisted listings keep their row and history.
 
         Flagged observations (flatprice.quality) are ignored for current values:
         rent comes from the latest unflagged observation, rooms / m2 / title
-        from the latest unflagged snapshot; `first_rent`, `min_rent`,
-        `price_drop_pct` and `days_on_market` use unflagged observations only.
-        Extra columns: `rent_observed` (latest raw rent, flagged or not),
+        from the latest unflagged snapshot; `first_price`, `min_price`,
+        `price_drop_pct`, `price_change_pct`, `price_history` and
+        `days_on_market` use unflagged observations only.
+        `price_change_pct` = (price - first_price) / first_price * 100, signed
+        (negative = cheaper now); `price_drop_pct` is its decrease part (>= 0).
+        `price_history` (see `price_history`): [[YYYY-MM-DD, price], ...] at
+        every price change, plus the latest sighting.
+        Extra columns: `price_observed` (latest raw rent, flagged or not),
         `data_flag` (flag of the latest observation), `n_flagged_obs`,
         `data_suspect` (latest observation flagged and no trusted rent or
         description to fall back on) and `data_corrected` ("history" when the
-        flagged values were replaced by older trusted ones, "history_rent" when
+        flagged values were replaced by older trusted ones, "history_price" when
         only the rent could be: rooms / m2 then stay unverified and the row is
         data_suspect).
         """
-        listings = pd.read_sql_query("SELECT * FROM listings", self.conn)
-        derived_cols = ["first_rent", "min_rent", "n_observations", "days_on_market",
-                        "price_drop_pct", "active", "rent_observed", "data_flag", "n_flagged_obs",
+        if offer_type is None:
+            listings = pd.read_sql_query("SELECT * FROM listings", self.conn)
+        else:
+            listings = pd.read_sql_query("SELECT * FROM listings WHERE offer_type = ?", self.conn,
+                                         params=(offer_type,))
+        derived_cols = ["first_price", "min_price", "n_observations", "days_on_market",
+                        "price_drop_pct", "price_change_pct", "price_history", "active", "price_observed", "data_flag", "n_flagged_obs",
                         "data_suspect", "data_corrected"]
         if listings.empty:
             return pd.DataFrame(columns=["key", *LISTING_FIELDS, "first_seen", "last_seen", *derived_cols])
 
         obs = pd.read_sql_query(
-            "SELECT listing_key AS key, run_id, seen_at, rent_gross, rent_net, rooms, living_space_m2, "
+            "SELECT listing_key AS key, run_id, seen_at, price, price_net, rooms, living_space_m2, "
             "title, flag FROM observations ORDER BY listing_key, seen_at, run_id",
             self.conn,
         )
@@ -320,16 +374,17 @@ class Store:
             "n_observations": g.size(),
             "n_flagged_obs": (~obs["ok"]).groupby(obs["key"], sort=False).sum(),
             "data_flag": last["flag"],
-            "rent_observed": last["rent_gross"].fillna(last["rent_net"]),
+            "price_observed": last["price"].fillna(last["price_net"]),
         })
         trusted = obs[obs["ok"]]
         tg = trusted.groupby("key", sort=False)
         last_t = tg.tail(1).set_index("key")
-        priced = trusted[trusted["rent_gross"].notna()].groupby("key", sort=False)["rent_gross"]
-        stats["first_rent"] = priced.first()
-        stats["min_rent"] = priced.min()
-        stats["_t_gross"] = last_t["rent_gross"]
-        stats["_t_net"] = last_t["rent_net"]
+        priced = trusted[trusted["price"].notna()].groupby("key", sort=False)["price"]
+        stats["first_price"] = priced.first()
+        stats["min_price"] = priced.min()
+        stats["_t_gross"] = last_t["price"]
+        stats["_t_net"] = last_t["price_net"]
+        stats["price_history"] = pd.Series(price_history(trusted), dtype=object)
         stats["_t_first"] = tg["seen_at"].first()
         stats["_t_last"] = last_t["seen_at"]
         snap = trusted[trusted["title"].notna()].groupby("key", sort=False).tail(1).set_index("key")
@@ -346,8 +401,8 @@ class Store:
         latest_flagged = df["data_flag"].notna()
 
         # Current values = latest trusted observation / snapshot.
-        df.loc[has_trusted, "rent_gross"] = df.loc[has_trusted, "_t_gross"]
-        df.loc[has_trusted, "rent_net"] = df.loc[has_trusted, "_t_net"]
+        df.loc[has_trusted, "price"] = df.loc[has_trusted, "_t_gross"]
+        df.loc[has_trusted, "price_net"] = df.loc[has_trusted, "_t_net"]
         for f in SNAPSHOT_FIELDS:
             df.loc[has_snap, f] = df.loc[has_snap, f"_s_{f}"]
         # Without a trusted snapshot the listings row is trustworthy only if it was
@@ -356,7 +411,7 @@ class Store:
         df["data_suspect"] = (latest_flagged & ~(has_trusted & descr_trusted)).astype(bool)
         df["data_corrected"] = pd.Series(np.select(
             [latest_flagged & ~df["data_suspect"], latest_flagged & has_trusted],
-            ["history", "history_rent"], default=None), index=df.index, dtype=object)
+            ["history", "history_price"], default=None), index=df.index, dtype=object)
 
         active_keys = self._active_keys()
         df["active"] = df["key"].isin(active_keys)
@@ -371,8 +426,10 @@ class Store:
         last_seen = pd.to_datetime(df["_t_last"].where(has_trusted, df["last_seen"]), utc=True, format="ISO8601")
         df["days_on_market"] = (last_seen - first).dt.total_seconds() / 86400.0
 
-        drop = (df["first_rent"] - df["rent_gross"]) / df["first_rent"] * 100.0
-        df["price_drop_pct"] = drop.where(drop > 0, 0.0).fillna(0.0).astype(float)
+        change = (df["price"] - df["first_price"]) / df["first_price"] * 100.0
+        df["price_change_pct"] = change.astype(float)
+        df["price_drop_pct"] = (-change).where(change < 0, 0.0).fillna(0.0).astype(float)
+        df["price_history"] = df["price_history"].map(lambda h: h if isinstance(h, list) else [])
         return df.drop(columns=[c for c in df.columns if c.startswith("_")])
 
     def _active_keys(self) -> set[str]:
@@ -436,7 +493,10 @@ class Store:
                    seen_at: datetime | str | None = None) -> int:
         """Seed a run (status "seed") from the old scrape_homegate.py CSV format.
 
-        Only monthly rentals are imported (yearly/weekly converted to monthly).
+        Rentals are imported as monthly rents (yearly/weekly converted to
+        monthly). Rows with `offer_type` BUY (the `--buy` CSV, price in
+        `buy_price`) become "buy" listings whose search label gets a "buy-"
+        prefix, so they match the `buy-<place>` searches of config.yaml.
         Returns the new run id.
         """
         from flatprice.portals.homegate import FURNISHED_RE, INTERVAL_TO_MONTHLY
@@ -456,33 +516,41 @@ class Store:
         seen_ids: set[str] = set()
         with open(path, newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
-                if row.get("offer_type") not in (None, "", "RENT"):
+                offer = (row.get("offer_type") or "RENT").upper()
+                if offer not in ("RENT", "BUY"):
                     continue
+                buy = offer == "BUY"
                 interval = row.get("rent_interval") or ""
-                if interval not in INTERVAL_TO_MONTHLY:
+                if not buy and interval not in INTERVAL_TO_MONTHLY:
                     continue
-                factor = INTERVAL_TO_MONTHLY[interval]
+                factor = 1.0 if buy else INTERVAL_TO_MONTHLY[interval]
                 pid = str(row.get("id") or "").strip()
                 if not pid or pid in seen_ids:
                     continue
                 seen_ids.add(pid)
                 cats = [c for c in (row.get("categories") or "").split("|") if c]
+                if buy and not _is_flat(cats):
+                    continue  # the old --buy scrape searched "immobile": houses too
                 gross, net = num(row.get("rent_gross")), num(row.get("rent_net"))
+                if buy:
+                    gross, net = num(row.get("buy_price")), None
+                label = row.get("search") or "seed"
                 floor, year = num(row.get("floor")), num(row.get("year_built"))
                 title = row.get("title") or ""
                 listings.append(Listing(
                     portal=portal,
                     portal_id=pid,
                     url=row.get("url") or "",
-                    search=row.get("search") or "seed",
+                    search=f"buy-{label}" if buy and not label.startswith("buy-") else label,
+                    offer_type="buy" if buy else "rent",
                     title=title,
                     street=row.get("street") or "",
                     postal_code=row.get("postal_code") or "",
                     locality=row.get("locality") or "",
                     latitude=num(row.get("latitude")),
                     longitude=num(row.get("longitude")),
-                    rent_gross=round(gross * factor, 2) if gross is not None else None,
-                    rent_net=round(net * factor, 2) if net is not None else None,
+                    price=round(gross * factor, 2) if gross is not None else None,
+                    price_net=round(net * factor, 2) if net is not None else None,
                     rooms=num(row.get("rooms")),
                     living_space_m2=num(row.get("living_space_m2")),
                     floor=int(floor) if floor is not None else None,

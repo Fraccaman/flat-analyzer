@@ -78,11 +78,11 @@ test("percentiles with average-rank ties", () => {
 
 function sample() {
   return [
-    { key: "A", rent_gross: 1000, fair_rent: 1100, deal_pct: -10, tax_delta_month: -50, price_drop_pct: 5, days_on_market: 10 },
-    { key: "B", rent_gross: 1000, fair_rent: 1000, deal_pct: 0, tax_delta_month: 0, price_drop_pct: 0, days_on_market: 100 },
-    { key: "C", rent_gross: 1100, fair_rent: 1000, deal_pct: 10, tax_delta_month: null, price_drop_pct: null, days_on_market: 30 },
-    { key: "D", rent_gross: 100, fair_rent: 1000, deal_pct: -90, tax_delta_month: -500, price_drop_pct: 50, days_on_market: 80, suspicious: true },
-    { key: "E", rent_gross: 1200, fair_rent: null, deal_pct: null, tax_delta_month: 50, price_drop_pct: 0, days_on_market: null },
+    { key: "A", price: 1000, fair_price: 1100, deal_pct: -10, tax_delta_month: -50, price_drop_pct: 5, days_on_market: 10 },
+    { key: "B", price: 1000, fair_price: 1000, deal_pct: 0, tax_delta_month: 0, price_drop_pct: 0, days_on_market: 100 },
+    { key: "C", price: 1100, fair_price: 1000, deal_pct: 10, tax_delta_month: null, price_drop_pct: null, days_on_market: 30 },
+    { key: "D", price: 100, fair_price: 1000, deal_pct: -90, tax_delta_month: -500, price_drop_pct: 50, days_on_market: 80, suspicious: true },
+    { key: "E", price: 1200, fair_price: null, deal_pct: null, tax_delta_month: 50, price_drop_pct: 0, days_on_market: null },
   ];
 }
 const W = { value: 0.55, tax: 0.25, price_drop: 0.1, market_time: 0.1 };
@@ -107,9 +107,9 @@ test("components and weighted score", () => {
   assert.equal(m.C.score, 20.8);
   assert.equal(m.E.score, 9.5); // (0.25*0 + 0.1*33.33)/0.35, null comps drop out
   assert.equal(m.D.score, null);
-  close(m.A.effective_rent, 950);
+  close(m.A.effective_price, 950);
   close(m.A.effective_deal_pct, (950 / 1100 - 1) * 100, 1e-2);
-  close(m.C.effective_rent, 1100);
+  close(m.C.effective_price, 1100);
   assert.equal(m.E.effective_deal_pct, null);
 });
 
@@ -130,7 +130,7 @@ test("recompute with new tax deltas keeps precomputed other components", () => {
   assert.equal(m.A.tax_delta_month, 30);
   // tax raw: A-30 B30 C0 E0 -> A0, C/E 50, B100
   assert.deepEqual([m.A.comp_tax, m.B.comp_tax, m.C.comp_tax, m.E.comp_tax], [0, 100, 50, 50]);
-  close(m.B.effective_rent, 970);
+  close(m.B.effective_price, 970);
 });
 
 test("computeComponent: no variance -> null (drops out of the score)", () => {

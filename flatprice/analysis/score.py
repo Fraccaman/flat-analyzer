@@ -1,16 +1,24 @@
 """Deal score and verdict. THIS IS MIRRORED IN JS (web/score.js, web/deal.js) — keep in sync.
 
-Inputs per listing: rent_gross, fair_rent, fair_sigma_log (sd of the error of
-log fair_rent, from fair_rent.py), tax_delta_month (CHF/month, negative =
+Inputs per listing: price, fair_price, fair_sigma_log (sd of the error of
+log fair_price, from fair_price.py), tax_delta_month (CHF/month, negative =
 saving vs reference municipality; NaN = unknown), price_drop_pct,
-days_on_market, suspicious, listing_kind.
+days_on_market, suspicious, listing_kind, and for sales gross_yield_pct.
+
+Offer types (flatprice.offers): for rentals price is CHF/month and the
+monthly tax delta is added to it. For sales price is the asking price in
+CHF: a monthly tax delta cannot be added to a price, so the profile has
+tax_in_price = False and tax_delta is taken as 0 in section 1 (the tax still
+counts through its own component).
+"Saving" fields are then one-off CHF amounts, not per month.
 
 1. Effective rent
-     tax_delta          = tax_delta_month, NaN -> 0      (unknown = same as reference)
-     effective_rent     = rent_gross + tax_delta
-     effective_deal_pct = (effective_rent / fair_rent - 1) * 100
-     log_ratio          = ln(rent_gross / fair_rent)         (plain rent)
-     log_ratio_eff      = ln(effective_rent / fair_rent)     (incl. your tax)
+     tax_delta          = tax_delta_month, NaN -> 0      (unknown = same as reference;
+                                                          always 0 when not tax_in_price)
+     effective_price     = price + tax_delta
+     effective_deal_pct = (effective_price / fair_price - 1) * 100
+     log_ratio          = ln(price / fair_price)         (plain rent)
+     log_ratio_eff      = ln(effective_price / fair_price)     (incl. your tax)
 
 2. Empirical-Bayes shrinkage (sigma = fair_sigma_log)
      tau2     = max(var(log_ratio) - mean(sigma^2), TAU2_FLOOR)
@@ -22,8 +30,8 @@ days_on_market, suspicious, listing_kind.
      deal_z           = log_ratio_eff / sigma
      p_below_fair     = Phi(-deal_z)    (Phi: normal CDF via the A&S 7.1.26 erf,
                                          identical code in JS)
-     saving_month     = fair_rent - effective_rent
-     saving_adj_month = fair_rent * (1 - exp(log_ratio_eff * shrink_k))
+     saving     = fair_price - effective_price
+     saving_adj = fair_price * (1 - exp(log_ratio_eff * shrink_k))
 
 3. Verdict (from deal_pct_adj_eff = d, p = p_below_fair)
      d <= -20 -> "great" if p >= 0.8 else "good"
@@ -38,6 +46,8 @@ days_on_market, suspicious, listing_kind.
      tax         = -tax_delta                (NaN tax_delta_month -> 0)
      price_drop  = price_drop_pct            (NaN -> 0)
      market_time = min(days_on_market, 90)   (NaN stays NaN)
+     yield       = gross_yield_pct           (NaN stays NaN; sales only, rentals
+                                              have no such column -> all NaN)
 
 5. Percentile of each component, 0..100.
    Reference set S_k = values of signal k over listings that are NOT
@@ -68,7 +78,9 @@ import math
 import numpy as np
 import pandas as pd
 
-COMPONENTS = ("value", "tax", "price_drop", "market_time")
+from flatprice.offers import profile
+
+COMPONENTS = ("value", "tax", "price_drop", "market_time", "yield")
 MARKET_TIME_CAP = 90.0
 TAU2_FLOOR = 0.0025  # (5%)^2
 GREAT_MIN_P = 0.8
@@ -154,6 +166,7 @@ def raw_signals(df: pd.DataFrame) -> pd.DataFrame:
         "tax": -tax_delta,
         "price_drop": _col(df, "price_drop_pct").fillna(0.0),
         "market_time": _col(df, "days_on_market").clip(upper=MARKET_TIME_CAP),
+        "yield": _col(df, "gross_yield_pct"),
     }, index=df.index)
 
 
@@ -161,18 +174,20 @@ def js_round1(x: pd.Series) -> pd.Series:
     return np.floor(x * 10 + 0.5) / 10
 
 
-def deal_fields(df: pd.DataFrame, tau2: float) -> pd.DataFrame:
+def deal_fields(df: pd.DataFrame, tau2: float, tax_in_price: bool = True) -> pd.DataFrame:
     """Effective rent, shrinkage, z, chance below fair, savings and verdict (section 1-3)."""
     df = df.copy()
     tax_delta = _col(df, "tax_delta_month").fillna(0.0)
-    fair = _col(df, "fair_rent").where(lambda s: s > 0)
+    if not tax_in_price:
+        tax_delta = tax_delta * 0.0
+    fair = _col(df, "fair_price").where(lambda s: s > 0)
     sigma = _col(df, "fair_sigma_log").where(lambda s: s > 0)
-    rent = _col(df, "rent_gross")
-    df["effective_rent"] = rent + tax_delta
-    df["effective_deal_pct"] = (df["effective_rent"] / fair - 1) * 100
+    price = _col(df, "price")
+    df["effective_price"] = price + tax_delta
+    df["effective_deal_pct"] = (df["effective_price"] / fair - 1) * 100
     with np.errstate(invalid="ignore", divide="ignore"):
-        lr = np.log(rent / fair)
-        lr_eff = np.log(df["effective_rent"].where(lambda s: s > 0) / fair)
+        lr = np.log(price / fair)
+        lr_eff = np.log(df["effective_price"].where(lambda s: s > 0) / fair)
     k = tau2 / (tau2 + sigma ** 2)
     df["log_ratio"] = lr
     df["shrink_k"] = k
@@ -181,15 +196,17 @@ def deal_fields(df: pd.DataFrame, tau2: float) -> pd.DataFrame:
     df["deal_z"] = lr_eff / sigma
     p = pd.Series(norm_cdf(-df["deal_z"].to_numpy(float)), index=df.index)
     df["p_below_fair"] = p.where(df["deal_z"].notna())
-    df["saving_month"] = fair - df["effective_rent"]
-    df["saving_adj_month"] = fair * (1 - np.exp(lr_eff * k))
+    df["saving"] = fair - df["effective_price"]
+    df["saving_adj"] = fair * (1 - np.exp(lr_eff * k))
     df["verdict"] = [verdict_for(d, q) for d, q in zip(df["deal_pct_adj_eff"], df["p_below_fair"])]
     return df
 
 
-def score(df: pd.DataFrame, weights: dict[str, float]) -> tuple[pd.DataFrame, dict]:
+def score(df: pd.DataFrame, weights: dict[str, float], offer_type: str = "rent") -> tuple[pd.DataFrame, dict]:
     """Add the deal fields (see module doc), comp_*, score; sort by score desc (NaN last).
-    Returns (df, scoring_info) with scoring_info = {tau2, tau2_floor, components_used}."""
+    Returns (df, scoring_info) with scoring_info = {tau2, tau2_floor, components_used,
+    tax_in_price, offer_type}."""
+    tax_in_price = profile(offer_type).tax_in_price
     df = df.copy()
     if "suspicious" not in df.columns:
         df["suspicious"] = False
@@ -199,9 +216,9 @@ def score(df: pd.DataFrame, weights: dict[str, float]) -> tuple[pd.DataFrame, di
     kind = df["listing_kind"] if "listing_kind" in df.columns else pd.Series("regular", index=df.index)
 
     with np.errstate(invalid="ignore", divide="ignore"):
-        lr = np.log(_col(df, "rent_gross") / _col(df, "fair_rent").where(lambda s: s > 0))
+        lr = np.log(_col(df, "price") / _col(df, "fair_price").where(lambda s: s > 0))
     tau2 = estimate_tau2(lr, _col(df, "fair_sigma_log"), ~susp & (kind == "regular"))
-    df = deal_fields(df, tau2)
+    df = deal_fields(df, tau2, tax_in_price)
 
     sig = raw_signals(df)
     num = pd.Series(0.0, index=df.index)
@@ -221,4 +238,5 @@ def score(df: pd.DataFrame, weights: dict[str, float]) -> tuple[pd.DataFrame, di
     raw[susp] = np.nan
     df["score"] = js_round1(raw)
     df = df.sort_values("score", ascending=False, na_position="last", kind="mergesort").reset_index(drop=True)
-    return df, {"tau2": tau2, "tau2_floor": TAU2_FLOOR, "great_min_p": GREAT_MIN_P, "components_used": used}
+    return df, {"tau2": tau2, "tau2_floor": TAU2_FLOOR, "great_min_p": GREAT_MIN_P, "components_used": used,
+                "tax_in_price": tax_in_price, "offer_type": offer_type}

@@ -85,11 +85,11 @@ def load_frame(rng) -> pd.DataFrame:
             "key": "homegate:" + old["id"].astype(str), "portal": "homegate",
             "url": old["url"], "title": old["title"], "street": old["street"], "locality": old["locality"],
             "latitude": old["latitude"], "longitude": old["longitude"],
-            "rent_gross": old["rent_gross"].fillna(old["price"]), "rent_net": old["rent_net"],
+            "price": old["rent_gross"].fillna(old["price"]), "price_net": old["rent_net"],
             "rooms": old["rooms"], "living_space_m2": old["living_space_m2"], "chf_per_m2": old["chf_per_m2"],
             "floor": old["floor"], "year_built": old["year_built"], "is_furnished": old["is_furnished"].fillna(False),
             "has_balcony": old["has_balcony"], "has_parking": old["has_parking"], "has_elevator": old["has_elevator"],
-            "area": old["area"], "fair_rent": old["fair_price"], "deal_pct": old["deal_pct"],
+            "area": old["area"], "fair_price": old["fair_price"], "deal_pct": old["deal_pct"],
             "suspicious": old["suspicious"].fillna(False).astype(bool),
         })
         df["municipality"] = df["locality"].fillna("").str.strip()
@@ -103,10 +103,10 @@ def load_frame(rng) -> pd.DataFrame:
             "rooms": rng.choice([1.5, 2.5, 3.5, 4.5], n), "living_space_m2": rng.integers(30, 130, n).astype(float),
             "municipality": rng.choice(["Lugano", "Paradiso", "Massagno", "Sorengo"], n), "suspicious": False,
         })
-        df["fair_rent"] = 400 + df["living_space_m2"] * 22
-        df["rent_gross"] = (df["fair_rent"] * rng.normal(1, 0.12, n)).round(-1)
-        df["deal_pct"] = (df["rent_gross"] / df["fair_rent"] - 1) * 100
-        df["chf_per_m2"] = df["rent_gross"] / df["living_space_m2"]
+        df["fair_price"] = 400 + df["living_space_m2"] * 22
+        df["price"] = (df["fair_price"] * rng.normal(1, 0.12, n)).round(-1)
+        df["deal_pct"] = (df["price"] / df["fair_price"] - 1) * 100
+        df["chf_per_m2"] = df["price"] / df["living_space_m2"]
         df["area"] = df["municipality"]
     df["municipality_bfs"] = df["municipality"].str.lower().map(DEMO_BFS)
     n = len(df)
@@ -152,7 +152,7 @@ def main() -> None:
     df, _ = score(df, config.scoring.weights)
 
     stats_df = df[~df["suspicious"]].groupby("municipality").agg(
-        listings=("key", "size"), median_rent=("rent_gross", "median"),
+        listings=("key", "size"), median_rent=("price", "median"),
         median_chf_m2=("chf_per_m2", "median"), median_deal_pct=("deal_pct", "median"),
         tax_delta_month=("tax_delta_month", "median"),
     ).reset_index().sort_values("listings", ascending=False).round(1)

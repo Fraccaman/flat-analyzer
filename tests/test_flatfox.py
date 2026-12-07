@@ -46,7 +46,7 @@ def test_normalize_syndicated_apartment(items):
     assert l.key == f"flatfox:{item['pk']}"
     assert l.url == "https://flatfox.ch" + item["url"]
     assert l.search == "flatfox-lugano"
-    assert l.rent_gross == item["rent_gross"] and l.rent_net == item["rent_net"]
+    assert l.price == item["rent_gross"] and l.price_net == item["rent_net"]
     assert l.rooms == float(item["number_of_rooms"]) and isinstance(l.rooms, float)
     assert l.living_space_m2 == item["surface_living"]
     assert l.latitude == item["latitude"] and l.longitude == item["longitude"]
@@ -74,7 +74,7 @@ def test_normalize_furnished_flat(items):
 def test_normalize_gross_from_net_plus_charges(items):
     item = next(i for i in items if i["rent_gross"] is None and i["rent_net"])
     l = normalize(item, "x")
-    assert l.rent_gross == item["rent_net"] + item["rent_charges"]
+    assert l.price == item["rent_net"] + item["rent_charges"]
     assert l.alt_ids == {}  # no smg_id
     assert l.pets_allowed and l.has_parking  # from petsallowed / garage+parkingspace
 
@@ -86,7 +86,7 @@ def test_normalize_handcrafted_units_and_flags():
             "description_title": "Bel appartamento ammobiliato", "attributes": [],
             "surface_living": None, "livingspace": 80, "smg_id": "", "floor": None}
     l = normalize(base, "x")
-    assert l.rent_net == 2000 and l.rent_gross is None  # no charges -> gross unknown (clean imputes)
+    assert l.price_net == 2000 and l.price is None  # no charges -> gross unknown (clean imputes)
     assert l.is_furnished  # title regex
     assert l.living_space_m2 == 80  # livingspace fallback
     assert l.has_balcony is None and l.image_url is None
@@ -109,9 +109,9 @@ def test_passes_filters(items):
     l = normalize(next(i for i in items if i["object_type"] == "APARTMENT" and i["smg_id"]), "x")
     spec = lambda **kw: SearchSpec(label="x", portal="flatfox", **kw)  # noqa: E731
     assert passes_filters(l, spec())
-    assert passes_filters(l, spec(rooms_min=l.rooms, rent_max=l.rent_gross))
+    assert passes_filters(l, spec(rooms_min=l.rooms, price_max=l.price))
     assert not passes_filters(l, spec(rooms_min=l.rooms + 1))
-    assert not passes_filters(l, spec(rent_max=l.rent_gross - 1))
+    assert not passes_filters(l, spec(price_max=l.price - 1))
     assert not passes_filters(l, spec(size_min=l.living_space_m2 + 1))
     assert not passes_filters(l.model_copy(update={"living_space_m2": None}), spec(size_min=10))
 
@@ -226,7 +226,7 @@ def test_scrape_end_to_end_offline(items, monkeypatch):
               for k in range(450)]
     client = FakeClient([{"pk": i["pk"], "latitude": y, "longitude": x} for i in placed]
                         + [{**f} for f in filler], placed)
-    portal = Flatfox(client_factory=lambda: client)
+    portal = Flatfox(client_factory=lambda **_: client)
     spec = SearchSpec(label="flatfox-paradiso", portal="flatfox", locations=["paradiso"])
     got = list(portal.scrape(None, spec, ScrapeConfig()))
     assert {l.portal_id for l in got} == {str(i["pk"]) for i in items if i["object_type"] != "SINGLE_ROOM"}
@@ -236,7 +236,7 @@ def test_scrape_end_to_end_offline(items, monkeypatch):
     assert sorted(p for c in client.detail_calls for p in c) == sorted(i["pk"] for i in items)
 
     rooms_spec = spec.model_copy(update={"rooms_min": 4})
-    got = list(Flatfox(client_factory=lambda: FakeClient(client.api.all_pins, placed)).scrape(None, rooms_spec, ScrapeConfig()))
+    got = list(Flatfox(client_factory=lambda **_: FakeClient(client.api.all_pins, placed)).scrape(None, rooms_spec, ScrapeConfig()))
     assert got and all(l.rooms >= 4 for l in got)
 
 

@@ -1,12 +1,12 @@
 // Deal verdicts and savings. Mirrors flatprice/analysis/score.py (module doc, sections 1-3).
 //
 // Per listing (sigma = fair_sigma_log, k = shrink_k, both shipped in data.json):
-//   log_ratio_eff    = ln(effective_rent / fair_rent)
+//   log_ratio_eff    = ln(effective_price / fair_price)
 //   deal_pct_adj_eff = (exp(log_ratio_eff * k) - 1) * 100     shrunk deal % (verdicts use this)
 //   deal_z           = log_ratio_eff / sigma
 //   p_below_fair     = Phi(-deal_z)                           chance rent is below fair rent
-//   saving_month     = fair_rent - effective_rent             raw saving
-//   saving_adj_month = fair_rent * (1 - exp(log_ratio_eff * k))   shrunk saving (headline)
+//   saving     = fair_price - effective_price             raw saving
+//   saving_adj = fair_price * (1 - exp(log_ratio_eff * k))   shrunk saving (headline)
 // Verdict: d <= -20 -> great if p_below_fair >= 0.8 else good; -20 < d <= -8 good;
 //          -8 < d < 8 fair; 8 <= d <= 20 pricey; > 20 over.
 // Pure functions only; no DOM.
@@ -28,6 +28,7 @@ export const VERDICT_BY_ID = Object.fromEntries(VERDICTS.map((v) => [v.id, v]));
 export const KINDS = {
   takeover: { label: "Takeover", title: "Lease takeover (subentro): the current tenant looks for a successor. Not used to train the model." },
   short_term: { label: "Short-term", title: "Temporary / short-stay rental, usually priced differently. Not used to train the model." },
+  encumbered: { label: "Encumbered", title: "Bare ownership, usufruct, life annuity or auction: not a plain sale. Not used to train the model." },
 };
 
 /** Standard normal CDF via Abramowitz & Stegun 7.1.26 erf (same operations as score.py norm_cdf). */
@@ -44,11 +45,11 @@ export function normCdf(x) {
 export const shrinkK = (sigma, tau2) => (isNum(sigma) && isNum(tau2) && sigma > 0 ? tau2 / (tau2 + sigma * sigma) : null);
 
 /**
- * Viewer-dependent deal fields from effective rent (unrounded), fair_rent,
+ * Viewer-dependent deal fields from effective rent (unrounded), fair_price,
  * fair_sigma_log and shrink_k. Sets them on `l` in place and returns it.
  */
 export function dealFields(l, eff) {
-  const fair = l.fair_rent;
+  const fair = l.fair_price;
   const sigma = l.fair_sigma_log;
   const k = l.shrink_k;
   const ok = isNum(eff) && eff > 0 && isNum(fair) && fair > 0;
@@ -57,7 +58,7 @@ export function dealFields(l, eff) {
   l.deal_pct_adj_eff = isNum(shrunk) ? (shrunk - 1) * 100 : null;
   l.deal_z = isNum(lr) && isNum(sigma) && sigma > 0 ? lr / sigma : null;
   l.p_below_fair = isNum(l.deal_z) ? normCdf(-l.deal_z) : null;
-  l.saving_adj_month = isNum(shrunk) ? fair * (1 - shrunk) : null;
+  l.saving_adj = isNum(shrunk) ? fair * (1 - shrunk) : null;
   return l;
 }
 
@@ -75,24 +76,24 @@ export function verdictFor(pct, pBelow) {
 export const dealPctOf = (l) => (isNum(l.deal_pct_adj_eff) ? l.deal_pct_adj_eff : null);
 
 /** Raw CHF/month below fair rent (positive = good). null when unknown. */
-export function savingMonth(l) {
-  if (!isNum(l.fair_rent) || l.fair_rent <= 0) return null;
-  const eff = isNum(l.effective_rent) ? l.effective_rent : isNum(l.rent_gross) ? l.rent_gross : null;
+export function rawSaving(l) {
+  if (!isNum(l.fair_price) || l.fair_price <= 0) return null;
+  const eff = isNum(l.effective_price) ? l.effective_price : isNum(l.price) ? l.price : null;
   if (!isNum(eff)) return null;
-  return Math.round((l.fair_rent - eff) * 100) / 100;
+  return Math.round((l.fair_price - eff) * 100) / 100;
 }
 
-/** Model range for the fair rent: fair_rent * exp(-/+ sigma). null when unknown. */
+/** Model range for the fair rent: fair_price * exp(-/+ sigma). null when unknown. */
 export function fairRange(l) {
-  if (!isNum(l.fair_rent) || !isNum(l.fair_sigma_log)) return null;
-  return { lo: l.fair_rent * Math.exp(-l.fair_sigma_log), hi: l.fair_rent * Math.exp(l.fair_sigma_log) };
+  if (!isNum(l.fair_price) || !isNum(l.fair_sigma_log)) return null;
+  return { lo: l.fair_price * Math.exp(-l.fair_sigma_log), hi: l.fair_price * Math.exp(l.fair_sigma_log) };
 }
 
-/** Set l.saving_month, l.verdict (id|null), l.verdict_rank (number|null) in place. */
+/** Set l.saving, l.verdict (id|null), l.verdict_rank (number|null) in place. */
 export function annotate(listings) {
   for (const l of listings) {
     const v = verdictFor(dealPctOf(l), l.p_below_fair);
-    l.saving_month = savingMonth(l);
+    l.saving = rawSaving(l);
     l.verdict = v ? v.id : null;
     l.verdict_rank = v ? v.rank : null;
   }
@@ -126,7 +127,7 @@ const isRegular = (l) => !l.listing_kind || l.listing_kind === "regular";
  * remaining slots.
  */
 export function topDeals(listings, n = 6) {
-  const saving = (l) => (isNum(l.saving_adj_month) ? l.saving_adj_month : l.saving_month);
+  const saving = (l) => (isNum(l.saving_adj) ? l.saving_adj : l.saving);
   const pool = listings.filter((l) => !l.suspicious && isNum(l.score) && isNum(saving(l)) && saving(l) > 0);
   const byScore = (a, b) => b.score - a.score;
   const sure = pool.filter((l) => l.model_confidence !== "low" && isRegular(l)).sort(byScore);
@@ -146,7 +147,7 @@ export function median(values) {
 export function summarize(listings) {
   const ok = listings.filter((l) => !l.suspicious);
   const reliable = ok.filter((l) => l.model_confidence !== "low" && isRegular(l));
-  const savings = reliable.map((l) => (isNum(l.saving_adj_month) ? l.saving_adj_month : l.saving_month)).filter(isNum);
+  const savings = reliable.map((l) => (isNum(l.saving_adj) ? l.saving_adj : l.saving)).filter(isNum);
   return {
     count: listings.length,
     great: ok.filter((l) => l.verdict === "great").length,

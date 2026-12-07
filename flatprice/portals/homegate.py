@@ -1,4 +1,4 @@
-"""Homegate.ch adapter (rentals only).
+"""Homegate.ch adapter (rentals and, with `offer_type: buy`, flats for sale).
 
 Homegate is behind DataDome: a headful real Chrome passes, headless does not.
 Every result page embeds `window.__INITIAL_STATE__`; the search result lives at
@@ -9,31 +9,38 @@ Filter query parameters (verified live against resultCount, Nov 2026):
     ac / ad  rooms min / max
     ag / ah  rent min / max (CHF/month)
     ak / al  living space min / max (m2)
+For sales (`/acquistare/...`) ag / ah are assumed to filter the price the same
+way (not verified live).
+
+Sale listings carry their price at `listing.prices.buy.price` (CHF); it is
+stored in `Listing.price` (see flatprice.models).
 """
 
 from __future__ import annotations
 
-import random
 import re
 import sys
 import time
 from typing import Iterator, Optional
 from urllib.parse import parse_qs, quote, urlencode, urlparse, urlunparse
 
+from flatprice.browser import human_pause
 from flatprice.config import ScrapeConfig
 from flatprice.models import Listing, SearchSpec
 from flatprice.portals.base import BlockedError, ScrapeError
 
 BASE = "https://www.homegate.ch"
-SEARCH_TEMPLATE = BASE + "/affittare/appartamento/luogo-{location}/lista-annunci"
-LISTING_TEMPLATE = BASE + "/affittare/{id}"
+# offer_type -> URL path segment
+OFFER_PATH = {"rent": "affittare", "buy": "acquistare"}
+SEARCH_TEMPLATE = BASE + "/{offer}/appartamento/luogo-{location}/lista-annunci"
+LISTING_TEMPLATE = BASE + "/{offer}/{id}"
 
 # SearchSpec field -> homegate query param
 FILTER_PARAMS = {
     "rooms_min": "ac",
     "rooms_max": "ad",
-    "rent_min": "ag",
-    "rent_max": "ah",
+    "price_min": "ag",
+    "price_max": "ah",
     "size_min": "ak",
     "size_max": "al",
 }
@@ -155,10 +162,23 @@ def is_rent_listing(item: dict) -> bool:
     return rent.get("interval") in INTERVAL_TO_MONTHLY
 
 
-def normalize(item: dict, search_label: str) -> Listing:
+def is_buy_listing(item: dict) -> bool:
+    listing = item.get("listing") or {}
+    if listing.get("offerType") not in (None, "BUY"):
+        return False
+    buy = (listing.get("prices") or {}).get("buy") or {}
+    return _num(buy.get("price")) is not None
+
+
+def accepts(item: dict, offer_type: str = "rent") -> bool:
+    return is_buy_listing(item) if offer_type == "buy" else is_rent_listing(item)
+
+
+def normalize(item: dict, search_label: str, offer_type: str = "rent") -> Listing:
     """Convert one `result.listings[]` item into a canonical Listing.
 
-    Rents are converted to CHF/month according to `prices.rent.interval`.
+    Rents are converted to CHF/month according to `prices.rent.interval`;
+    for sales `price` is the price `prices.buy.price` (CHF).
     """
     listing = item.get("listing") or {}
     lid = listing.get("id") or item.get("id")
@@ -167,11 +187,13 @@ def normalize(item: dict, search_label: str) -> Listing:
     address = listing.get("address") or {}
     coords = address.get("geoCoordinates") or {}
     chars = listing.get("characteristics") or {}
-    rent = (listing.get("prices") or {}).get("rent") or {}
+    prices = listing.get("prices") or {}
+    rent = prices.get("rent") or {}
     categories = [str(c) for c in (listing.get("categories") or [])]
     localization = listing.get("localization") or {}
 
     factor = INTERVAL_TO_MONTHLY.get(rent.get("interval"), 1.0)
+    buy = offer_type == "buy"
 
     def monthly(v):
         f = _num(v)
@@ -185,16 +207,17 @@ def normalize(item: dict, search_label: str) -> Listing:
     return Listing(
         portal="homegate",
         portal_id=str(lid),
-        url=LISTING_TEMPLATE.format(id=lid),
+        url=LISTING_TEMPLATE.format(offer=OFFER_PATH[offer_type], id=lid),
         search=search_label,
+        offer_type=offer_type,
         title=title,
         street=_str(address.get("street")),
         postal_code=_str(address.get("postalCode")),
         locality=_str(address.get("locality")),
         latitude=_num(coords.get("latitude")),
         longitude=_num(coords.get("longitude")),
-        rent_gross=monthly(rent.get("gross")),
-        rent_net=monthly(rent.get("net")),
+        price=_num((prices.get("buy") or {}).get("price")) if buy else monthly(rent.get("gross")),
+        price_net=None if buy else monthly(rent.get("net")),
         rooms=_num(chars.get("numberOfRooms")),
         living_space_m2=_num(chars.get("livingSpace")),
         floor=_int(chars.get("floor")),
@@ -233,7 +256,8 @@ class Homegate:
         query = urlencode(filter_query(spec))
         urls = []
         for loc in spec.locations:
-            url = SEARCH_TEMPLATE.format(location=quote(loc.strip().lower()))
+            url = SEARCH_TEMPLATE.format(offer=OFFER_PATH[spec.offer_type],
+                                         location=quote(loc.strip().lower()))
             urls.append(f"{url}?{query}" if query else url)
         return urls
 
@@ -255,7 +279,7 @@ class Homegate:
         fresh browser session and then lets it through, so a blocked load is
         retried `block_retries` times with a growing pause before giving up.
         """
-        from flatprice.browser import save_debug
+        from flatprice.browser import browse_a_bit, save_debug
 
         last_exc: Exception | None = None
         captcha = False
@@ -281,6 +305,7 @@ class Homegate:
             reason = "captcha" if captcha else "no __INITIAL_STATE__"
             raise BlockedError(f"homegate blocked ({reason}) at {url}") from last_exc
         state = page.evaluate(STATE_JS)
+        browse_a_bit(page)
         if not isinstance(state, dict):
             save_debug(page, f"homegate-{label}-badstate")
             raise ScrapeError(f"__INITIAL_STATE__ is not an object at {url}")
@@ -299,10 +324,10 @@ class Homegate:
             items = result.get("listings") or []
             kept = 0
             for item in items:
-                if not is_rent_listing(item):
+                if not accepts(item, spec.offer_type):
                     continue
                 try:
-                    listing = normalize(item, spec.label)
+                    listing = normalize(item, spec.label, spec.offer_type)
                 except Exception as exc:
                     print(f"[homegate:{spec.label}] skip malformed item: {exc}", file=sys.stderr)
                     continue
@@ -319,11 +344,11 @@ class Homegate:
                       f"({page_count} pages available)", file=sys.stderr)
             current += 1
             if current <= min(page_count, cap):
-                time.sleep(random.uniform(*cfg.delay_seconds))
+                human_pause(cfg)
 
     def scrape(self, page, spec: SearchSpec, cfg: ScrapeConfig) -> Iterator[Listing]:
         seen: set[str] = set()
         for i, url in enumerate(self.build_urls(spec)):
             if i > 0:
-                time.sleep(random.uniform(*cfg.delay_seconds))
+                human_pause(cfg)
             yield from self._scrape_url(page, url, spec, cfg, seen)

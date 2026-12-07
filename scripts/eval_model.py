@@ -24,7 +24,7 @@ from dataclasses import replace
 import numpy as np
 
 from flatprice.analysis.clean import clean
-from flatprice.analysis.fair_rent import OLD_SPEC, RIDGE_LAMBDA, ModelSpec, estimate_class, prepare
+from flatprice.analysis.fair_price import OLD_SPEC, RIDGE_LAMBDA, ModelSpec, estimate_class, prepare
 from flatprice.config import load_config
 from flatprice.store import Store
 
@@ -35,7 +35,7 @@ def load_frame(config_path: str):
     cfg = load_config(config_path)
     store = Store(cfg.db_path)
     try:
-        frame = store.load_frame()
+        frame = store.load_frame("rent")  # the variants are compared on rentals
     finally:
         store.close()
     df = geo.assign_area(geo.assign_municipality(clean(frame)))
@@ -44,9 +44,9 @@ def load_frame(config_path: str):
 
 def run_variant(df, spec: ModelSpec, min_listings: int = 30) -> dict:
     d, ctx, groups, folds = prepare(df)
-    rent_ok = d["rent_gross"].notna().to_numpy()
-    has_m2 = d["living_space_m2"].notna().to_numpy() & rent_ok
-    has_rooms = d["rooms"].notna().to_numpy() & rent_ok
+    price_ok = d["price"].notna().to_numpy()
+    has_m2 = d["living_space_m2"].notna().to_numpy() & price_ok
+    has_rooms = d["rooms"].notna().to_numpy() & price_ok
     regular = (d["listing_kind"] == "regular").to_numpy()
     train_ok = regular if spec.exclude_kinds else np.ones(len(d), bool)
     hi = estimate_class(d, ctx, groups, folds, spec, True, has_m2 & train_ok, has_m2, has_m2 & regular)

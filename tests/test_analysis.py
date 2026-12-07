@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from flatprice.analysis.clean import clean
-from flatprice.analysis.fair_rent import fit_fair_rent, listing_kind
+from flatprice.analysis.fair_price import fit_fair_price, listing_kind
 from flatprice.analysis.score import (TAU2_FLOOR, deal_fields, estimate_tau2, norm_cdf, percentile_midrank, score,
                                       verdict_for)
 from flatprice.config import Config
@@ -34,8 +34,8 @@ def synthetic(n=200, seed=0, cheap=(0, 1, 2), expensive=(3, 4, 5)) -> pd.DataFra
         "title": ["Appartamento"] * n,
         "latitude": 46.0 + rng.normal(0, 0.01, n),
         "longitude": 8.95 + rng.normal(0, 0.01, n),
-        "rent_gross": rent.round(0),
-        "rent_net": (rent * 0.85).round(0),
+        "price": rent.round(0),
+        "price_net": (rent * 0.85).round(0),
         "rooms": (m2 / 30).round(0) + 0.5,
         "living_space_m2": m2,
         "year_built": rng.choice([None, 1960, 1985, 2005, 2020], n),
@@ -58,11 +58,11 @@ def synthetic(n=200, seed=0, cheap=(0, 1, 2), expensive=(3, 4, 5)) -> pd.DataFra
 # ---------------------------------------------------------------- clean
 def test_clean_bounds_and_normalization():
     df = synthetic(10)
-    df.loc[0, "rent_gross"] = 100  # below bounds -> dropped
+    df.loc[0, "price"] = 100  # below bounds -> dropped
     df.loc[1, "active"] = False  # inactive -> dropped
     df.loc[2, "living_space_m2"] = 5  # out of size bounds -> NaN
     df.loc[3, "living_space_m2"] = 399
-    df.loc[3, "rent_gross"] = 400  # ~1 CHF/m2 -> implausible -> m2 NaN
+    df.loc[3, "price"] = 400  # ~1 CHF/m2 -> implausible -> m2 NaN
     df.loc[4, "title"] = "Bilocale ARREDATO"
     cats = list(df["categories"])
     cats[5] = json.dumps(["PARKING_SPACE"])  # non-residential -> dropped
@@ -85,7 +85,7 @@ def test_clean_bounds_and_normalization():
 
 # ---------------------------------------------------------------- fair rent
 def test_fair_rent_recovers_planted_deals():
-    df, info = fit_fair_rent(synthetic(200))
+    df, info = fit_fair_price(synthetic(200))
     assert info["method"] == "ols" and info["n"] == 200
     assert info["r2"] > 0.8  # out-of-fold
     assert 0.6 < info["coefs"]["log_m2"] < 1.0
@@ -102,10 +102,10 @@ def test_fair_rent_recovers_planted_deals():
 def test_fair_rent_is_out_of_fold():
     """A planted outlier cannot pull its own fair rent: the OOF estimate ignores it."""
     d = synthetic(200)
-    d.loc[7, "rent_gross"] *= 3
-    df, _ = fit_fair_rent(d)
-    base, _ = fit_fair_rent(synthetic(200))
-    assert abs(df.loc[7, "fair_rent"] / base.loc[7, "fair_rent"] - 1) < 0.05
+    d.loc[7, "price"] *= 3
+    df, _ = fit_fair_price(d)
+    base, _ = fit_fair_price(synthetic(200))
+    assert abs(df.loc[7, "fair_price"] / base.loc[7, "fair_price"] - 1) < 0.05
     assert df.loc[7, "deal_pct"] > 150
 
 
@@ -113,7 +113,7 @@ def test_comparables_exclude_self_and_duplicates():
     d = synthetic(200)
     d.loc[199] = d.loc[0]  # same flat listed twice
     d.loc[199, ["key", "portal_id"]] = ["homegate:dup", "dup"]
-    df, info = fit_fair_rent(d)
+    df, info = fit_fair_price(d)
     assert (df["n_comps"] > 0).any()
     for i, row in df.iterrows():
         assert row["key"] not in row["comps"]
@@ -129,11 +129,11 @@ def test_listing_kind_and_training_exclusion():
     assert listing_kind(titles).tolist() == ["takeover", "takeover", "short_term", "short_term", "regular", "regular"]
     d = synthetic(200)
     d.loc[:9, "title"] = "Cercasi subentrante"
-    d.loc[:9, "rent_gross"] *= 5  # absurd prices on takeover ads must not move the model
-    df, info = fit_fair_rent(d)
+    d.loc[:9, "price"] *= 5  # absurd prices on takeover ads must not move the model
+    df, info = fit_fair_price(d)
     assert (df.loc[:9, "listing_kind"] == "takeover").all()
     assert info["n"] == 190 and info["kinds"]["takeover"] == 10
-    assert df.loc[:9, "fair_rent"].notna().all()  # still priced
+    assert df.loc[:9, "fair_price"].notna().all()  # still priced
     assert info["r2"] > 0.8
 
 
@@ -141,10 +141,10 @@ def test_fair_rent_fallback_no_m2_and_suspicious():
     d = synthetic(200)
     d.loc[10:14, "living_space_m2"] = np.nan
     d.loc[20, ["living_space_m2", "rooms"]] = [120.0, 4.5]
-    d.loc[20, "rent_gross"] = 700.0  # ~50% below fair and < 1200 -> scam
-    df, info = fit_fair_rent(d)
+    d.loc[20, "price"] = 700.0  # ~50% below fair and < 1200 -> scam
+    df, info = fit_fair_price(d)
     assert (df.loc[10:14, "model_confidence"] == "low").all()
-    assert df.loc[10:14, "fair_rent"].notna().all()
+    assert df.loc[10:14, "fair_price"].notna().all()
     assert info["fallback"]["n"] == 200
     # the no-m2 fallback is less certain than the full model
     assert df.loc[10:14, "fair_sigma_log"].min() > df.loc[df.model_confidence == "high", "fair_sigma_log"].max()
@@ -152,9 +152,9 @@ def test_fair_rent_fallback_no_m2_and_suspicious():
 
 
 def test_fair_rent_median_fallback_small_sample():
-    df, info = fit_fair_rent(synthetic(20), min_listings=30)
+    df, info = fit_fair_price(synthetic(20), min_listings=30)
     assert info["method"] == "median"
-    assert df["fair_rent"].notna().all()
+    assert df["fair_price"].notna().all()
     assert (df["model_confidence"] == "low").all()
 
 
@@ -176,14 +176,14 @@ def test_percentile_midrank_ties():
 def _scored_frame():
     return pd.DataFrame({
         "key": list("abcde"),
-        "rent_gross": [1000.0, 1500, 2000, 2500, 400],
-        "fair_rent": [1500.0, 1500, 1500, 1500, 1500],
+        "price": [1000.0, 1500, 2000, 2500, 400],
+        "fair_price": [1500.0, 1500, 1500, 1500, 1500],
         "tax_delta_month": [0.0, -50, np.nan, 20, 0],
         "price_drop_pct": [0.0, 0, 5, 0, 0],
         "days_on_market": [10.0, 200, 30, np.nan, 5],
         "suspicious": [False, False, False, False, True],
         "fair_sigma_log": 0.1,
-    }).assign(deal_pct=lambda d: (d.rent_gross / d.fair_rent - 1) * 100)
+    }).assign(deal_pct=lambda d: (d.price / d.fair_price - 1) * 100)
 
 
 def test_score_monotonic_in_value_and_suspicious_last():
@@ -199,7 +199,7 @@ def test_score_formula_weights_and_missing():
     w = {"value": 0.55, "tax": 0.25, "price_drop": 0.10, "market_time": 0.10, "bogus": 9}
     out = score(_scored_frame(), w)[0].set_index("key")
     # effective rent: NaN tax -> 0
-    assert out.loc["c", "effective_rent"] == 2000
+    assert out.loc["c", "effective_price"] == 2000
     assert out.loc["b", "effective_deal_pct"] == pytest.approx((1450 / 1500 - 1) * 100)
     # tax signals (non-susp): a=0, b=50, c=0, d=-20 -> comps 50, 100, 50, 0
     assert out.loc[["a", "b", "c", "d"], "comp_tax"].tolist() == [50.0, 100.0, 50.0, 0.0]
@@ -246,9 +246,9 @@ def test_parity_fixture():
     """Same inputs and expected values as tests/js/parity.test.mjs."""
     f = pd.DataFrame({
         "key": list("ABCDEF"),
-        "rent_gross": [1500.0, 2000, 2600, 1300, 1550, 1580],
+        "price": [1500.0, 2000, 2600, 1300, 1550, 1580],
         "tax_delta_month": [-60.0, 0, 25, np.nan, -20, 0],
-        "fair_rent": [2000.0, 2000, 2000, 1800, 2000, 2000],
+        "fair_price": [2000.0, 2000, 2000, 1800, 2000, 2000],
         "fair_sigma_log": [0.11, 0.25, 0.11, 0.25, 0.4, 0.4],
         "days_on_market": [10.0, 40, 95, np.nan, 5, 20],
         "price_drop_pct": 0.0, "suspicious": False, "listing_kind": "regular",
@@ -257,7 +257,7 @@ def test_parity_fixture():
     assert d.loc["A", "shrink_k"] == pytest.approx(0.8051529790660226, abs=1e-12)
     assert d.loc["A", "deal_pct_adj_eff"] == pytest.approx(-23.24073023814429, abs=1e-9)
     assert d.loc["A", "p_below_fair"] == pytest.approx(0.9985885179338168, abs=1e-12)
-    assert d.loc["D", "saving_adj_month"] == pytest.approx(242.38705340034795, abs=1e-9)
+    assert d.loc["D", "saving_adj"] == pytest.approx(242.38705340034795, abs=1e-9)
     assert d.loc["E", "deal_z"] == pytest.approx(-0.6696986128890029, abs=1e-12)
     assert d["verdict"].tolist() == ["great", "fair", "over", "good", "fair", "fair"]
     s, info = score(f, {"value": 0.55, "tax": 0.25, "price_drop": 0.10, "market_time": 0.10})
@@ -319,7 +319,7 @@ def test_pipeline(fake_modules):
     frame.loc[199, "active"] = False
     df, info = analyze_frame(frame)
     assert len(df) == 199
-    for c in ["fair_rent", "deal_pct", "suspicious", "tax_delta_month", "tax_annual", "effective_rent",
+    for c in ["fair_price", "deal_pct", "suspicious", "tax_delta_month", "tax_annual", "effective_price",
               "comp_value", "comp_tax", "comp_price_drop", "comp_market_time", "score", "municipality",
               "fair_sigma_log", "shrink_k", "deal_pct_adj_eff", "p_below_fair", "verdict", "listing_kind"]:
         assert c in df.columns

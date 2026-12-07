@@ -1,6 +1,6 @@
 """Fair-rent model: hedonic regression + comparables, out-of-fold.
 
-Hedonic model (ridge regression on log(rent_gross); Huber-robust IRLS is
+Hedonic model (ridge regression on log(price); Huber-robust IRLS is
 available via ModelSpec(robust=True) but did not lower the CV error here, see
 scripts/eval_model.py):
 
@@ -33,7 +33,7 @@ median_j [ log rent_j + b * (size_i - size_j) ] with b the hedonic log-m2
 with inverse-variance weights from each method's CV error (only when it lowers
 the CV error of that confidence class; see scripts/eval_model.py).
 
-Uncertainty: fair_sigma_log is the estimated sd of the error of log(fair_rent)
+Uncertainty: fair_sigma_log is the estimated sd of the error of log(fair_price)
 for the method / confidence class used. A listing's CV residual r = y - yhat
 mixes two things: its own deviation from the market (the "true deal", variance
 tau^2, incl. unobserved quality) and the error of the fair-rent estimate
@@ -44,6 +44,12 @@ independent errors, so (Grubbs' method-comparison estimator)
     sigma_m^2 = CV MSE of method m - tau^2           (floored at SIGMA_FLOOR^2)
 
 If the decomposition is unavailable, sigma = CV rmse (conservative).
+
+The same model prices flats for sale (offer_type "buy", price = asking
+price in CHF; see flatprice.analysis.pipeline). Rows with ``_predict_only``
+(no price of their own) never train or serve as comparables but get an
+estimate: the pipeline uses this to estimate the rent of flats for sale from
+the rent model.
 
 If fewer than `min_listings` rows are usable, fair rent falls back to medians
 (median CHF/m2 per area * m2, else median CHF/room * rooms), sigma = DEFAULT_SIGMA.
@@ -56,6 +62,8 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+
+from flatprice.offers import RENT
 
 MIN_AREA_LISTINGS = 5
 DIST_CLIP = (0.0, 8.0)
@@ -72,11 +80,11 @@ COMPS_SCALE = {"km": 1.0, "log_m2": 0.2, "rooms": 1.0}  # one unit of comps dist
 SIGMA_FLOOR = 0.05
 DEFAULT_SIGMA = 0.40
 SCAM_DEAL_PCT = -40.0
-SCAM_MAX_RENT = 1_200.0
 NO_COORDS_SCAM_DEAL_PCT = -30.0
 YEAR_BUCKETS = ["<1970", "1970-1999", "2000-2014", "2015+"]  # baseline: "unknown"
 
-# Listing kinds (title regex, lower-cased). Takeover wins over short-term.
+# Listing kinds (title regex, lower-cased). Takeover wins over short-term;
+# "encumbered" (sales of bare ownership, usufruct, life annuity, auctions) wins over both.
 TAKEOVER_RE = r"subentr|nachmieter|nachfolgemieter|take ?over"
 SHORT_TERM_RE = (
     r"temporane|breve periodo|affitt[oi] brev|short[- ]?term|short stays?|befristet|kurzzeit|"
@@ -89,6 +97,10 @@ ATTIC_RE = r"attico|attica|penthouse|attika|dachwohnung"
 RENOVATED_RE = (
     r"ristrutturat|rinnovat|\bnuov[oai]\b|nuovissim|nuova costruzione|\bnew\b|neubau|renoviert|"
     r"renovated|saniert|erstbezug"
+)
+ENCUMBERED_RE = (
+    r"nuda propriet|usufrutt|vitalizi|diritto di abitazione|all'asta|\basta\b|incanto|"
+    r"nutzniess|wohnrecht|versteiger|leibrente|bare ownership|usufruct|auction"
 )
 GARDEN_RE = r"giardin|garten|garden"
 GROUND_RE = r"piano terra|pianterreno|erdgeschoss|ground floor"
@@ -134,11 +146,18 @@ def _title(df: pd.DataFrame) -> pd.Series:
 
 
 def listing_kind(df: pd.DataFrame) -> pd.Series:
-    """"takeover" (lease takeover ad), "short_term" (temporary/furnished stays) or "regular"."""
+    """"takeover" (lease takeover ad), "short_term" (temporary/furnished stays),
+    "encumbered" (sale of bare ownership / usufruct / auction) or "regular".
+
+    The rental kinds apply to rentals only, "encumbered" to sales only (rows
+    without ``offer_type`` count as rentals)."""
     t = _title(df)
+    sale = (df["offer_type"].fillna("rent") == "buy") if "offer_type" in df.columns \
+        else pd.Series(False, index=df.index)
     kind = pd.Series("regular", index=df.index, dtype=object)
-    kind[t.str.contains(SHORT_TERM_RE, regex=True)] = "short_term"
-    kind[t.str.contains(TAKEOVER_RE, regex=True)] = "takeover"
+    kind[~sale & t.str.contains(SHORT_TERM_RE, regex=True)] = "short_term"
+    kind[~sale & t.str.contains(TAKEOVER_RE, regex=True)] = "takeover"
+    kind[sale & t.str.contains(ENCUMBERED_RE, regex=True)] = "encumbered"
     return kind
 
 
@@ -147,20 +166,20 @@ def _ensure_cols(df: pd.DataFrame) -> pd.DataFrame:
     defaults = {
         "living_space_m2": np.nan, "rooms": np.nan, "dist_center_km": np.nan, "dist_lake_km": np.nan,
         "year_built": np.nan, "latitude": np.nan, "longitude": np.nan, "area": None, "floor": np.nan,
-        "rent_net": np.nan,
+        "price_net": np.nan,
     }
     for c, v in defaults.items():
         if c not in df.columns:
             df[c] = v
     for c in ["living_space_m2", "rooms", "dist_center_km", "dist_lake_km", "year_built", "latitude",
-              "longitude", "floor", "rent_net", "rent_gross"]:
+              "longitude", "floor", "price_net", "price"]:
         df[c] = pd.to_numeric(df[c], errors="coerce").astype(float)
     for c, _ in BASE_FLAGS:
         if c not in df.columns:
             df[c] = False
         df[c] = df[c].fillna(False).astype(bool)
     if "chf_per_m2" not in df.columns:
-        df["chf_per_m2"] = df["rent_gross"] / df["living_space_m2"]
+        df["chf_per_m2"] = df["price"] / df["living_space_m2"]
     return df
 
 
@@ -178,7 +197,7 @@ def add_features(df: pd.DataFrame) -> pd.DataFrame:
     df["f_garden"] = t.str.contains(GARDEN_RE, regex=True)
     df["f_ground"] = (floor <= 0).fillna(False) | t.str.contains(GROUND_RE, regex=True)
     df["f_high"] = (floor >= HIGH_FLOOR).fillna(False) | t.str.contains(ATTIC_RE, regex=True) | attic_cat
-    df["f_utilities"] = (df["rent_net"].notna() & (df["rent_gross"] > df["rent_net"])).astype(bool)
+    df["f_utilities"] = (df["price_net"].notna() & (df["price"] > df["price_net"])).astype(bool)
     for c in NEW_FLAGS:
         df[c] = df[c].astype(bool)
     return df
@@ -189,7 +208,7 @@ def dup_groups(df: pd.DataFrame) -> np.ndarray:
     listed more than once (kept in the same CV fold, never each other's comparable)."""
     key = pd.DataFrame({
         "la": df["latitude"].round(4), "lo": df["longitude"].round(4), "r": df["rooms"],
-        "m": df["living_space_m2"], "p": df["rent_gross"].round(-1),
+        "m": df["living_space_m2"], "p": df["price"].round(-1),
     }).apply(lambda r: "|".join(map(str, r)), axis=1)
     no_coords = (df["latitude"].isna() | df["longitude"].isna()).to_numpy()
     codes = pd.factorize(key)[0].astype(np.int64)
@@ -295,7 +314,7 @@ def hedonic_oof(df: pd.DataFrame, train: np.ndarray, predict: np.ndarray, with_m
     """Log predictions for rows in `predict`: out-of-fold for training rows (fit
     without that row's fold), full-fit for the others. Returns (pred, beta_full, names)."""
     X, names, pen = _design(df, ctx, with_m2, spec)
-    y = np.log(df["rent_gross"].to_numpy(float))
+    y = np.log(df["price"].to_numpy(float))
     pred = np.full(len(df), np.nan)
     beta = _fit(X[train], y[train], pen, spec.robust)
     out = predict & ~train
@@ -337,7 +356,7 @@ def comps_estimate(df: pd.DataFrame, pool: np.ndarray, target: np.ndarray, with_
     pidx = np.flatnonzero(pool)
     if not len(tgt) or len(pidx) < min_n:
         return pred, ncomp, keys
-    y = np.log(df["rent_gross"].to_numpy(float))
+    y = np.log(df["price"].to_numpy(float))
     key_col = df["key"].astype(str).to_numpy() if "key" in df.columns else np.array([str(i) for i in range(n)])
     Zp = Z[pidx]
     for i in tgt:
@@ -377,7 +396,7 @@ def _median_fallback(df: pd.DataFrame, mask: pd.Series) -> pd.Series:
     rate_global = df["chf_per_m2"].median()
     rate = area.map(rate_area).fillna(rate_global)
     by_m2 = rate * df["living_space_m2"]
-    per_room = (df["rent_gross"] / df["rooms"]).median()
+    per_room = (df["price"] / df["rooms"]).median()
     by_room = per_room * df["rooms"]
     out[mask] = by_m2[mask].fillna(by_room[mask])
     return out
@@ -392,11 +411,12 @@ def prepare(df: pd.DataFrame) -> tuple[pd.DataFrame, _Ctx, np.ndarray, np.ndarra
     return df, ctx, groups, cv_folds(groups)
 
 
-def _provisional_suspicious(df: pd.DataFrame, log_pred: np.ndarray) -> np.ndarray:
-    deal = (df["rent_gross"].to_numpy(float) / np.exp(log_pred) - 1) * 100
+def _provisional_suspicious(df: pd.DataFrame, log_pred: np.ndarray,
+                            scam_max_price: float = RENT.scam_max_price) -> np.ndarray:
+    deal = (df["price"].to_numpy(float) / np.exp(log_pred) - 1) * 100
     no_coords = (df["latitude"].isna() | df["longitude"].isna()).to_numpy()
     with np.errstate(invalid="ignore"):
-        s = ((deal < SCAM_DEAL_PCT) & (df["rent_gross"].to_numpy(float) < SCAM_MAX_RENT)) | (
+        s = ((deal < SCAM_DEAL_PCT) & (df["price"].to_numpy(float) < scam_max_price)) | (
             no_coords & (deal < NO_COORDS_SCAM_DEAL_PCT))
     return np.nan_to_num(s, nan=False).astype(bool)
 
@@ -419,11 +439,12 @@ def grubbs(y: np.ndarray, h: np.ndarray, c: np.ndarray) -> dict | None:
 
 def estimate_class(df: pd.DataFrame, ctx: _Ctx, groups: np.ndarray, folds: np.ndarray, spec: ModelSpec,
                    with_m2: bool, train: np.ndarray, target: np.ndarray, eval_mask: np.ndarray,
-                   tau2_override: float | None = None) -> dict:
+                   tau2_override: float | None = None,
+                   scam_max_price: float = RENT.scam_max_price) -> dict:
     """Fit one confidence class. `train`: rows the model learns from; `target`:
     rows that get this class's fair rent; `eval_mask`: rows whose CV error
     defines the class sigma. Returns log preds, sigma, comps and diagnostics."""
-    y = np.log(df["rent_gross"].to_numpy(float))
+    y = np.log(df["price"].to_numpy(float))
     predict = train | target
     h, beta, names = hedonic_oof(df, train, predict, with_m2, spec, ctx, folds)
     coefs = dict(zip(names, beta.tolist()))
@@ -435,7 +456,7 @@ def estimate_class(df: pd.DataFrame, ctx: _Ctx, groups: np.ndarray, folds: np.nd
     out["tau2"] = None
 
     # Comparables (also used, when not blended, to split the CV error into tau2 + sigma).
-    pool = train & ~_provisional_suspicious(df, h)
+    pool = train & ~_provisional_suspicious(df, h, scam_max_price)
     size_coef = coefs["log_m2"] if with_m2 else coefs["rooms"]
     c, ncomp, keys = comps_estimate(df, pool, predict, with_m2, size_coef, groups)
     out["n_comps"], out["comps"] = ncomp, keys
@@ -475,9 +496,14 @@ def estimate_class(df: pd.DataFrame, ctx: _Ctx, groups: np.ndarray, folds: np.nd
     return out
 
 
-def fit_fair_rent(df: pd.DataFrame, min_listings: int = 30, spec: ModelSpec | None = None) -> tuple[pd.DataFrame, dict]:
-    """Add fair_rent, deal_pct, model_confidence ("high"/"low"/None), suspicious,
+def fit_fair_price(df: pd.DataFrame, min_listings: int = 30, spec: ModelSpec | None = None,
+                  scam_max_price: float = RENT.scam_max_price) -> tuple[pd.DataFrame, dict]:
+    """Add fair_price, deal_pct, model_confidence ("high"/"low"/None), suspicious,
     listing_kind, fair_sigma_log, fair_method, n_comps, comps.
+
+    `scam_max_price`: a deal below SCAM_DEAL_PCT is "too good to be true" only
+    under this price (OfferProfile.scam_max_price).
+    Rows with a true ``_predict_only`` column get an estimate only (see module doc).
 
     Rows with ``data_suspect`` are kept out of training and comparables and are
     marked ``suspicious`` (not scored), but still get a fair-rent estimate.
@@ -489,15 +515,17 @@ def fit_fair_rent(df: pd.DataFrame, min_listings: int = 30, spec: ModelSpec | No
     spec = spec or ModelSpec()
     df, ctx, groups, folds = prepare(df)
     n = len(df)
-    rent_ok = df["rent_gross"].notna().to_numpy()
-    has_m2 = df["living_space_m2"].notna().to_numpy() & rent_ok
-    has_rooms = df["rooms"].notna().to_numpy() & rent_ok
+    predict_only = (df["_predict_only"].fillna(False).astype(bool).to_numpy()
+                    if "_predict_only" in df.columns else np.zeros(n, bool))
+    price_ok = df["price"].notna().to_numpy() | predict_only
+    has_m2 = df["living_space_m2"].notna().to_numpy() & price_ok
+    has_rooms = df["rooms"].notna().to_numpy() & price_ok
     regular = (df["listing_kind"] == "regular").to_numpy() if spec.exclude_kinds else np.ones(n, bool)
     # Rows whose data looks perturbed (flatprice.quality) never train the model or
     # serve as comparables (the comparables pool is a subset of the training rows).
     data_suspect = (df["data_suspect"].fillna(False).astype(bool).to_numpy()
                     if "data_suspect" in df.columns else np.zeros(n, bool))
-    regular = regular & ~data_suspect
+    regular = regular & ~data_suspect & ~predict_only
 
     logp = np.full(n, np.nan)
     sigma = np.full(n, np.nan)
@@ -530,7 +558,8 @@ def fit_fair_rent(df: pd.DataFrame, min_listings: int = 30, spec: ModelSpec | No
 
     train_hi = has_m2 & regular
     if train_hi.sum() >= min_listings:
-        res = estimate_class(df, ctx, groups, folds, spec, True, train_hi, has_m2, train_hi)
+        res = estimate_class(df, ctx, groups, folds, spec, True, train_hi, has_m2, train_hi,
+                             scam_max_price=scam_max_price)
         apply(res, has_m2, "high")
         s = summary(res)
         info.update({k: s[k] for k in ("r2", "n", "rmse_log", "coefs")})
@@ -542,7 +571,7 @@ def fit_fair_rent(df: pd.DataFrame, min_listings: int = 30, spec: ModelSpec | No
             # sigma from the rows the fallback actually serves (no m2) when there are enough
             ev = train_lo & ~has_m2 if (train_lo & ~has_m2).sum() >= 30 else train_lo
             res = estimate_class(df, ctx, groups, folds, spec, False, train_lo, need, ev,
-                                 tau2_override=info["tau2"]["high"])
+                                 tau2_override=info["tau2"]["high"], scam_max_price=scam_max_price)
             apply(res, need, "low")
             info["fallback"] = summary(res)
             info["fallback"]["n"] = int(train_lo.sum())
@@ -560,18 +589,18 @@ def fit_fair_rent(df: pd.DataFrame, min_listings: int = 30, spec: ModelSpec | No
         method[ok] = "median"
         conf[ok] = "low"
 
-    df["fair_rent"] = np.round(np.exp(logp), 0)
+    df["fair_price"] = np.round(np.exp(logp), 0)
     df["fair_sigma_log"] = sigma
     df["fair_method"] = method
     df["model_confidence"] = conf
     df["n_comps"] = ncomp
     df["comps"] = comps
-    df["deal_pct"] = (df["rent_gross"] / df["fair_rent"] - 1) * 100
+    df["deal_pct"] = (df["price"] / df["fair_price"] - 1) * 100
 
     no_coords = df["latitude"].isna() | df["longitude"].isna()
     deal = df["deal_pct"]
     df["suspicious"] = (
-        ((deal < SCAM_DEAL_PCT) & (df["rent_gross"] < SCAM_MAX_RENT))
+        ((deal < SCAM_DEAL_PCT) & (df["price"] < scam_max_price))
         | (no_coords & (deal < NO_COORDS_SCAM_DEAL_PCT))
     ).fillna(False).astype(bool) | data_suspect
 
