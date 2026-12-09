@@ -2,17 +2,14 @@ import { makeTaxCalculator, tablesUsable, multiplierPct } from "./tax.js";
 import { COMPONENTS, recompute } from "./score.js";
 import { VERDICTS, VERDICT_BY_ID, KINDS, GREAT_MIN_P, annotate, meetsVerdict, divergingBar, topDeals, summarize, fairRange } from "./deal.js";
 import { OFFERS, offerFromSearch, offerHref } from "./offers.js";
+import { initThemeButton } from "./theme.js";
+import { $, isNum, nf0, nf1, chf, esc, safeUrl, PHONE_MQ, isPhone, osmMap, SETTINGS_KEY, readStore, writeStore } from "./ui.js";
 import { parseHistory, hasPriceChange, changePoints, historyGeometry, historySvg, nearestIndex, pointInfo, stepIndex } from "./history.js";
 
 /* global L */
-const $ = (sel) => document.querySelector(sel);
 // Rentals or flats for sale: every per-offer-type setting and label (see offers.js).
 const OFFER = offerFromSearch(window.location.search);
-const STORE_KEY = OFFERS.rent.weightsKey; // tax profile (shared by both offer types) + rent weights
-const THEME_KEY = "flatprice.theme";
-// Phones (same breakpoint as style.css): details in a bottom sheet, preview map, shorter list pages.
-const PHONE_MQ = window.matchMedia("(max-width: 860px)");
-const isPhone = () => PHONE_MQ.matches;
+// Phones (ui.js PHONE_MQ): details in a bottom sheet, preview map, shorter list pages.
 const capStep = () => (isPhone() ? 50 : 500); // rows rendered per "Show more"
 const WEIGHT_LABELS = { value: "Value", tax: "Tax", price_drop: "Price drop", market_time: "Market time", yield: "Yield" };
 // Components with a weight slider for this offer type (yield exists for sales only).
@@ -35,13 +32,6 @@ const state = {
 };
 
 /* ---------- formatting ---------- */
-const nf0 = new Intl.NumberFormat("de-CH", { maximumFractionDigits: 0 });
-const nf1 = new Intl.NumberFormat("de-CH", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-const isNum = (v) => typeof v === "number" && Number.isFinite(v);
-const esc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const safeUrl = (u) => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : null);
-const chf = (v) => (isNum(v) ? nf0.format(v) : "–");
 const signed = (v, digits = 0, suffix = "") => {
   if (!isNum(v)) return "–";
   const s = digits ? nf1.format(Math.abs(v)) : nf0.format(Math.abs(v));
@@ -186,24 +176,13 @@ document.addEventListener(
 );
 
 /* ---------- settings persistence ---------- */
-function readKey(key) {
-  try {
-    return JSON.parse(localStorage.getItem(key) || "null") || {};
-  } catch {
-    return {};
-  }
-}
-// The tax profile is shared by both modes; weights are per mode.
+// The tax profile is shared by both offer types (and the Estimate page); weights are per offer type.
 function loadStored() {
-  return { profile: readKey(STORE_KEY).profile, weights: readKey(OFFER.weightsKey).weights };
+  return { profile: readStore(SETTINGS_KEY).profile, weights: readStore(OFFER.weightsKey).weights };
 }
 function saveStored() {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ ...readKey(STORE_KEY), profile: state.profile }));
-    localStorage.setItem(OFFER.weightsKey, JSON.stringify({ ...readKey(OFFER.weightsKey), weights: state.weights }));
-  } catch {
-    /* storage unavailable */
-  }
+  writeStore(SETTINGS_KEY, { profile: state.profile });
+  writeStore(OFFER.weightsKey, { weights: state.weights });
 }
 function parseHash() {
   const out = {};
@@ -237,13 +216,19 @@ function writeHash() {
 function updateModeLinks() {
   const nav = $("#mode-switch");
   const modes = state.data?.modes || [OFFER.id];
-  nav.hidden = !Object.keys(OFFERS).every((id) => modes.includes(id));
+  const hash = state.profile ? profileHash(state.profile) : "";
   for (const a of nav.querySelectorAll("a[data-mode]")) {
     const m = a.dataset.mode;
-    a.href = offerHref(m, state.profile ? profileHash(state.profile) : "");
+    a.hidden = !modes.includes(m);
+    a.href = offerHref(m, hash);
     if (m === OFFER.id) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
+  // Estimate tab (estimate.html): needs a fitted model in the data
+  const est = nav.querySelector("a[data-page=estimate]");
+  est.hidden = !state.data?.estimator;
+  est.href = `estimate.html?mode=${OFFER.id}${hash ? "#" + hash : ""}`;
+  nav.hidden = [...nav.querySelectorAll("a")].filter((a) => !a.hidden).length < 2;
 }
 const sameProfile = (a, b) =>
   a.filing === b.filing && +a.taxable_income === +b.taxable_income && +a.taxable_wealth === +b.taxable_wealth && +a.reference_bfs === +b.reference_bfs;
@@ -539,11 +524,8 @@ function initMap() {
     $("#map").innerHTML = '<p class="hint" style="padding:16px">Map library failed to load.</p>';
     return;
   }
-  map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([46.0, 8.95], 12);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(map);
+  // phones: the preview map scrolls the page, the full-screen map drags
+  ({ map, syncGestures: syncDrag } = osmMap("map", { preferCanvas: true, canDrag: () => !isPhone() || mapFull() }));
   // Popups never grow taller than the map: they scroll inside instead (style.css).
   // Room left: autoPan padding (2 × 20px) + popup tip + marker.
   const fitPopups = () => $("#map").style.setProperty("--popup-max-h", `${Math.max(200, map.getSize().y - 80)}px`);
@@ -567,8 +549,9 @@ function initMap() {
   map.on("popupclose", (e) => {
     if (e.popup === activePopup && activeMarker) styleMarker(state.byKey.get(state.activeKey), false);
   });
-  syncMapGestures();
-  PHONE_MQ.addEventListener("change", syncMapGestures);
+  PHONE_MQ.addEventListener("change", () => {
+    if (!isPhone() && mapFull()) setMapFull(false);
+  });
   let t = null;
   map.on("moveend", () => {
     if (!$("#filters").elements.in_view.checked) return;
@@ -929,19 +912,14 @@ function closeDetail() {
 // The preview map never traps the page scroll (one finger scrolls, pinch still zooms);
 // the full-screen map drags normally. Desktop: always draggable.
 const mapFull = () => $(".map-pane").classList.contains("full");
-function syncMapGestures() {
-  if (!map) return;
-  const drag = !isPhone() || mapFull();
-  drag ? map.dragging.enable() : map.dragging.disable();
-  if (!isPhone() && mapFull()) setMapFull(false);
-}
+let syncDrag = () => {}; // from osmMap in initMap
 function setMapFull(on) {
   $(".map-pane").classList.toggle("full", on);
   document.body.classList.toggle("map-full", on);
   const b = $("#map-full");
   b.setAttribute("aria-pressed", String(on));
   b.textContent = on ? "Close map" : "Full map";
-  syncMapGestures();
+  syncDrag();
   if (map) map.invalidateSize();
 }
 
@@ -1085,25 +1063,6 @@ function qualityNote(q) {
   return parts.length ? ` · ${parts.join(" · ")}` : "";
 }
 
-/* ---------- theme ---------- */
-const THEMES = ["auto", "light", "dark"];
-function currentTheme() {
-  const t = document.documentElement.dataset.theme;
-  return t === "light" || t === "dark" ? t : "auto";
-}
-function applyTheme(t) {
-  if (t === "auto") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = t;
-  try {
-    t === "auto" ? localStorage.removeItem(THEME_KEY) : localStorage.setItem(THEME_KEY, t);
-  } catch {
-    /* storage unavailable */
-  }
-  const b = $("#theme");
-  b.title = `Colour theme: ${t} (click to change)`;
-  b.setAttribute("aria-label", `Colour theme: ${t}`);
-}
-
 /* ---------- wiring ---------- */
 function debounce(fn, ms) {
   let t;
@@ -1180,7 +1139,6 @@ function wire() {
     state.cap += capStep();
     renderTable();
   });
-  $("#theme").addEventListener("click", () => applyTheme(THEMES[(THEMES.indexOf(currentTheme()) + 1) % THEMES.length]));
   wireHistory($("#map"));
   wireHistory($("#sheet"));
   // comparable links inside the details (map popup or sheet)
@@ -1222,7 +1180,7 @@ function applyModeText() {
 }
 
 async function main() {
-  applyTheme(currentTheme());
+  initThemeButton($("#theme"));
   applyModeText();
   let data;
   try {

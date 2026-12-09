@@ -605,6 +605,10 @@ def fit_fair_price(df: pd.DataFrame, min_listings: int = 30, spec: ModelSpec | N
     ).fillna(False).astype(bool) | data_suspect
 
     info["kinds"] = df["listing_kind"].value_counts().to_dict()
+    # What it takes to price a flat that is not in the data (flatprice.analysis.estimate).
+    info["ctx"] = {"areas": list(ctx.areas), "dist_fill": ctx.dist_fill, "lake_fill": ctx.lake_fill,
+                   "rooms_per_m2": ctx.rooms_per_m2,
+                   "f_utilities_mean": float(df.loc[train_hi, "f_utilities"].mean()) if train_hi.any() else 0.0}
     df = df.drop(columns=["_area_fe"])
     return df, info
 

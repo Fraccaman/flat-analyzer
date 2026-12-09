@@ -233,4 +233,8 @@ def analyze(frame: pd.DataFrame, config, active_only: bool = True, offer_type: s
     }
     if rent_info is not None:
         info["rent_estimate"] = rent_info
+    from flatprice.analysis.estimate import model_card
+
+    # Model card for pricing flats that are not listed ("Estimate" tab, web/estimate.js).
+    info["estimator"] = model_card(model_info, offer_type)
     return df, info

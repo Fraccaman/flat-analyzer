@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Estimate a flat · Ticino Flat Deals</title>
+  <meta name="description" content="What a flat in Ticino should rent or sell for: fair price and market range from the model behind Ticino Flat Deals.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b7a55'/%3E%3Cpath d='M8 16 16 9l8 7v8h-5v-5h-6v5H8z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    try { const t = localStorage.getItem("flatprice.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script type="module" src="estimate-page.js"></script>
+</head>
+<body class="est-page">
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg>
+      </span>
+      <div>
+        <h1>Estimate a flat</h1>
+        <p class="meta" id="meta">Loading the model…</p>
+      </div>
+    </div>
+    <nav class="mode-switch" id="mode-switch" aria-label="Pages">
+      <a href="./" data-mode="rent">Rent</a>
+      <a href="./?mode=buy" data-mode="buy">Buy</a>
+      <a href="estimate.html" data-page="estimate" aria-current="page">Estimate</a>
+    </nav>
+    <button type="button" class="icon-btn theme-btn" id="theme" aria-label="Colour theme: auto" title="Colour theme: auto">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18V3z" fill="currentColor"/><circle cx="12" cy="12" r="8.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+    </button>
+  </header>
+
+  <!-- same layout as the Rent / Buy pages: map on the left, a scrolling pane on the right -->
+  <main class="layout est-layout">
+    <section class="map-pane" aria-label="Map: tap to place the flat">
+      <div id="est-map"></div>
+    </section>
+
+    <section class="list-pane est-pane" aria-label="Estimate">
+    <div class="est-cols">
+    <form id="est-form" class="est-form" autocomplete="off">
+      <fieldset class="est-offer" id="est-offer">
+        <legend class="sr-only">What to estimate</legend>
+        <label><input type="radio" name="offer" value="rent" checked> Rent</label>
+        <label><input type="radio" name="offer" value="buy"> Sale price</label>
+      </fieldset>
+
+      <section class="est-section" aria-labelledby="est-where-h">
+        <h2 id="est-where-h">Where</h2>
+        <div class="est-search">
+          <label class="search">
+            <span class="sr-only">Address</span>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <input type="search" name="q" placeholder="Street and town, e.g. Via Nassa 5 Lugano" enterkeyhint="search">
+          </label>
+          <button type="button" id="est-find">Find</button>
+        </div>
+        <ul class="est-results" id="est-results" hidden></ul>
+        <p class="hint">Or tap the map to place the flat (drag the pin to move it). Address search uses OpenStreetMap Nominatim.</p>
+        <p class="est-place" id="est-place" aria-live="polite">No location yet.</p>
+      </section>
+
+      <section class="est-section" aria-labelledby="est-size-h">
+        <h2 id="est-size-h">The flat</h2>
+        <div class="est-grid">
+          <label>Living space (m²) <input type="number" name="living_space_m2" min="10" max="600" step="1" inputmode="numeric"></label>
+          <label>Rooms <input type="number" name="rooms" min="1" max="15" step="0.5" inputmode="decimal"></label>
+          <label>Floor <input type="number" name="floor" min="-1" max="40" step="1" inputmode="numeric" placeholder="0 = ground"></label>
+          <label>Year built <input type="number" name="year_built" min="1800" max="2100" step="1" inputmode="numeric"></label>
+        </div>
+        <fieldset class="est-flags">
+          <legend>Features</legend>
+          <label><input type="checkbox" name="has_balcony"> Balcony</label>
+          <label><input type="checkbox" name="has_parking"> Parking / garage</label>
+          <label><input type="checkbox" name="has_elevator"> Elevator</label>
+          <label class="rent-only"><input type="checkbox" name="is_furnished"> Furnished</label>
+          <label><input type="checkbox" name="lake_view"> Lake view</label>
+          <label><input type="checkbox" name="terrace"> Terrace</label>
+          <label><input type="checkbox" name="attic"> Attic / penthouse</label>
+          <label><input type="checkbox" name="renovated"> Renovated / new</label>
+          <label><input type="checkbox" name="garden"> Garden</label>
+        </fieldset>
+      </section>
+    </form>
+
+    <section class="est-result" id="est-result" aria-live="polite" aria-labelledby="est-result-h">
+      <h2 id="est-result-h" class="sr-only">Estimate</h2>
+      <div class="est-empty" id="est-empty">
+        <p><b>Enter the living space or the rooms</b> to get an estimate. A location makes it much more precise.</p>
+      </div>
+      <div id="est-out" hidden></div>
+    </section>
+    </div>
+    </section>
+  </main>
+
+  <!-- phones: the estimate stays in view while editing the form -->
+  <div class="est-bar" id="est-bar" hidden>
+    <div class="v"><b id="est-bar-v"></b><small id="est-bar-r"></small></div>
+    <button type="button" id="est-bar-go">Details</button>
+  </div>
+</body>
+</html>

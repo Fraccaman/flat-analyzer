@@ -655,3 +655,102 @@ td.c-place .m { display: none; }
 .sheet .popup .ph { height: 180px; }
 body.sheet-open { overflow: hidden; }
 .hist-svg { touch-action: pan-y; } /* horizontal drag scrubs the chart, vertical still scrolls */
+
+/* ---------- Estimate tab (estimate.html, estimate-page.js) ---------- */
+.mode-switch a[hidden] { display: none; }
+/* full-page layout of index.html (.layout / .map-pane / .list-pane); inside the pane, form and result side by side */
+#est-map { position: absolute; inset: 0; background: var(--surface-2); }
+.est-cols { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.est-form { display: grid; gap: 14px; }
+.est-section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow-sm); display: grid; gap: 10px; }
+.est-section h2 { margin: 0; font-size: .95rem; }
+.est-offer { display: flex; gap: 2px; padding: 3px; margin: 0; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); }
+.est-offer[hidden] { display: none; }
+.est-offer label { position: relative; flex: 1; text-align: center; padding: 8px 12px; border-radius: 999px; font-weight: 600; font-size: .88rem; color: var(--muted); cursor: pointer; }
+.est-offer label[hidden] { display: none; }
+.est-offer label:has(input:checked) { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+.est-offer input { position: absolute; inset: 0; width: 1px; height: 1px; padding: 0; margin: 0; opacity: 0; pointer-events: none; }
+.est-offer label:has(input:focus-visible) { outline: 2px solid var(--accent); }
+.est-search { display: flex; gap: 8px; }
+.est-search .search { flex: 1; }
+.est-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.est-results[hidden] { display: none; }
+.est-results button { width: 100%; text-align: left; font-size: .82rem; padding: 8px 10px; }
+.est-place { margin: 0; font-size: .84rem; color: var(--muted); }
+.est-place b { color: var(--text); }
+.est-place .est-addr { display: block; color: var(--text); }
+.est-place.warn b { color: var(--warn); }
+.est-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.est-grid label { display: grid; gap: 4px; font-size: .8rem; color: var(--muted); font-weight: 500; }
+.est-flags { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; }
+.est-flags legend { font-size: .8rem; color: var(--muted); font-weight: 500; margin-bottom: 4px; padding: 0; }
+.est-flags label { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: .86rem; cursor: pointer; }
+.est-flags input { width: 17px; height: 17px; flex: none; }
+body.buy .est-flags .rent-only { display: none; }
+.est-pin span {
+  display: block; width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  background: var(--over); border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
+}
+
+.est-result { position: sticky; top: 0; display: grid; gap: 14px; }
+.est-empty, .est-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow-sm); }
+.est-empty p { margin: 0; color: var(--muted); }
+.est-kicker { margin: 0; font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.est-fair { margin: 4px 0 0; font-size: 2.6rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.est-fair small { font-size: 1rem; font-weight: 600; color: var(--muted); margin-left: 2px; }
+.est-sub { margin: 2px 0 14px; color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
+.est-note { margin: 10px 0 0; font-size: .86rem; color: var(--muted); }
+.est-note b { color: var(--text); }
+.est-note.warn { color: var(--warn); }
+
+/* range figure: 80% and 50% bands on a log axis, fair price mark, comparables as ticks */
+.est-fig { margin: 6px 0 4px; }
+.est-track { position: relative; height: 28px; margin: 0 6px; }
+.est-track::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 2px; background: var(--border); border-radius: 1px; }
+.est-band { position: absolute; top: 6px; height: 16px; border-radius: 4px; }
+.est-band.b80 { background: var(--accent-soft); }
+.est-band.b50 { background: color-mix(in srgb, var(--accent) 35%, var(--accent-soft)); }
+.est-mark { position: absolute; top: 1px; width: 4px; height: 26px; margin-left: -2px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+.est-tick { position: absolute; top: 9px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--text); opacity: .55; box-shadow: 0 0 0 2px var(--surface); cursor: help; }
+.est-axis { position: relative; height: 18px; margin: 4px 6px 0; font-size: .76rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.est-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.est-axis span:first-child { transform: translateX(-20%); }
+.est-axis span:last-child { transform: translateX(-80%); }
+.est-key { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; font-size: .74rem; color: var(--muted); }
+.est-key i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.est-key .k80 { background: var(--accent-soft); }
+.est-key .k50 { background: color-mix(in srgb, var(--accent) 35%, var(--accent-soft)); }
+.est-key .kt { width: 10px; border-radius: 50%; background: var(--text); opacity: .55; }
+
+.est-result h3 { margin: 4px 0 0; font-size: .95rem; }
+.est-comps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.est-comps li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 9px 12px; font-size: .86rem; }
+.est-comps .n { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #0b6bcb; color: #fff; font-size: .72rem; font-weight: 700; }
+.est-comps .t { min-width: 0; }
+.est-comps .t a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; text-decoration: none; }
+.est-comps small { display: block; color: var(--muted); font-size: .76rem; font-weight: 500; }
+.est-comps .p { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* narrow screens: the result is below the form, so a bar at the bottom keeps the estimate in view */
+.est-bar { display: none; }
+@media (max-width: 1180px) {
+  .est-cols { grid-template-columns: minmax(0, 1fr); }
+  .est-result { position: static; }
+  .est-pane { padding-bottom: 84px; }
+  .est-bar:not([hidden]) {
+    display: flex; align-items: center; gap: 12px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 900;
+    padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom));
+    background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -4px 16px rgba(0, 0, 0, .12);
+  }
+  .est-bar .v { flex: 1; min-width: 0; }
+  .est-bar b { display: block; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+  .est-bar small { display: block; color: var(--muted); font-size: .76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .est-bar button { flex: none; font-weight: 600; }
+  body.est-result-visible .est-bar { display: none; }
+}
+/* tablets: the bar sits under the right pane only (the map column is 35%, see .layout) */
+@media (min-width: 861px) and (max-width: 1180px) { .est-bar:not([hidden]) { left: 35%; } }
+@media (max-width: 860px) { .est-fair { font-size: 2.2rem; } }
+.est-search .search { position: relative; display: block; }
+.est-search .search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+.est-search .search input { padding-left: 33px; }

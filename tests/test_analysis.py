@@ -293,6 +293,9 @@ def fake_modules(monkeypatch):
 
     geo.assign_municipality = assign_municipality
     geo.assign_area = assign_area
+    from flatprice import geo as real_geo
+    for name in ("LUGANO_CENTER", "LUGANO_BFS", "LUGANO_QUARTERS"):  # used by the estimate model card
+        setattr(geo, name, getattr(real_geo, name))
 
     engine = types.ModuleType("flatprice.tax.engine")
     engine.TaxProfile = FakeProfile

@@ -200,6 +200,7 @@ def build_site(
         "defaults": _clean(defaults),
         "tax": _clean(tax_tables or {}, 6),
         "scoring": _clean(info.get("scoring") or {}, 6),
+        "estimator": _clean(info.get("estimator"), 12),
         "stats": _clean({k: v for k, v in stats.items() if k != "generated_at"}, 3),
         "listings": listings_records(df if df is not None else pd.DataFrame()),
     }

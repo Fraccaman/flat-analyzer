@@ -1,0 +1,1075 @@
+{
+ "card": {
+  "classes": {
+   "high": {
+    "beta": [
+     3.540782925054257,
+     0.8790621273972575,
+     -0.029212419932748448,
+     0.06887547787368321,
+     -0.28305831709963986,
+     5.042077866335148e-13,
+     -0.0011394818839512103,
+     -4.571343303894082e-13,
+     -0.002419495627824429,
+     -1.4878723253453074e-14,
+     3.826106098614446e-14,
+     4.413136522884997e-15,
+     2.3103047253059117e-14,
+     -5.773159728050814e-15,
+     0.0,
+     -5.502686709082724e-10,
+     -0.019680050409853347,
+     -0.08468410780294727,
+     -0.012712191502168029,
+     -0.03425678322117567,
+     0.0,
+     -0.002311470408653563,
+     -0.0003340246196154172,
+     0.0026454950282450594
+    ],
+    "blend_weight_hedonic": 0.4975772308292248,
+    "n": 90,
+    "names": [
+     "intercept",
+     "log_m2",
+     "rooms",
+     "dist_center_km",
+     "log1p_dist_lake_km",
+     "furnished",
+     "balcony",
+     "parking",
+     "elevator",
+     "lake_view",
+     "terrace",
+     "renovated",
+     "garden",
+     "ground",
+     "high",
+     "utilities",
+     "year_<1970",
+     "year_1970-1999",
+     "year_2000-2014",
+     "year_2015+",
+     "area_Centro",
+     "area_Besso",
+     "area_Molino",
+     "area_Paradiso"
+    ],
+    "sigma_blend": 0.05,
+    "sigma_hedonic": 0.05,
+    "tau2": 0.00680336154211161
+   },
+   "low": {
+    "beta": [
+     6.2760109798068955,
+     0.28428083432364115,
+     0.00026822887788700676,
+     0.004760453417340516,
+     -1.1275702593849246e-13,
+     0.016876516304400537,
+     1.438849039914203e-13,
+     0.01739218083620748,
+     -4.0867699849234107e-13,
+     1.46448825288914e-13,
+     -1.0159722455688192e-13,
+     -1.9893114933111633e-13,
+     -1.989103326494046e-13,
+     7.16093850883226e-15,
+     -5.239898058744913e-10,
+     -0.058853891741489105,
+     -0.09776343549836224,
+     -0.08501737435303856,
+     -0.09188116145681559,
+     -0.008596686180788462,
+     -0.01762727490253741,
+     0.01586627607621256,
+     0.010357685007059025
+    ],
+    "blend_weight_hedonic": 0.4944773133124752,
+    "n": 120,
+    "names": [
+     "intercept",
+     "rooms",
+     "dist_center_km",
+     "log1p_dist_lake_km",
+     "furnished",
+     "balcony",
+     "parking",
+     "elevator",
+     "lake_view",
+     "terrace",
+     "renovated",
+     "garden",
+     "ground",
+     "high",
+     "utilities",
+     "year_<1970",
+     "year_1970-1999",
+     "year_2000-2014",
+     "year_2015+",
+     "area_Centro",
+     "area_Besso",
+     "area_Molino",
+     "area_Paradiso"
+    ],
+    "sigma_blend": 0.13608258105212653,
+    "sigma_hedonic": 0.13998968952207283,
+    "tau2": 0.00680336154211161
+   }
+  },
+  "clip": {
+   "dist_center_km": [
+    0.0,
+    8.0
+   ],
+   "dist_lake_km": [
+    0.0,
+    3.0
+   ]
+  },
+  "comps": {
+   "k": 8,
+   "kx": 77.32936979949557,
+   "ky": 110.95,
+   "max_dist": 2.0,
+   "min_n": 3,
+   "scale": {
+    "km": 1.0,
+    "log_m2": 0.2,
+    "rooms": 1.0
+   }
+  },
+  "ctx": {
+   "areas": [
+    "Centro",
+    "Besso",
+    "Molino",
+    "Paradiso"
+   ],
+   "dist_fill": 2.4343476607930956,
+   "f_utilities_mean": 1.0,
+   "lake_fill": 1.4605000000000001,
+   "rooms_per_m2": 0.038461538461538464
+  },
+  "geo": {
+   "center": [
+    46.0037,
+    8.9511
+   ],
+   "lugano_bfs": 5192,
+   "quarters": {
+    "Besso": [
+     46.009,
+     8.941
+    ],
+    "Breganzona": [
+     46.008,
+     8.925
+    ],
+    "Cassarate": [
+     46.006,
+     8.965
+    ],
+    "Castagnola / Br\u00e8": [
+     46.009,
+     8.984
+    ],
+    "Centro": [
+     46.0037,
+     8.9511
+    ],
+    "Loreto": [
+     45.999,
+     8.944
+    ],
+    "Molino Nuovo": [
+     46.0155,
+     8.955
+    ],
+    "Pregassona": [
+     46.023,
+     8.97
+    ],
+    "Viganello": [
+     46.012,
+     8.968
+    ]
+   }
+  },
+  "high_floor": 4,
+  "offer_type": "rent",
+  "version": 1,
+  "year_buckets": [
+   "<1970",
+   "1970-1999",
+   "2000-2014",
+   "2015+"
+  ],
+  "z": {
+   "50": 0.6744897501960817,
+   "80": 1.2815515655446004
+  }
+ },
+ "places": {
+  "lake_lugano": {
+   "area": "Cassarate",
+   "bfs": 5192,
+   "dist_center_km": 2.7807304313731396,
+   "dist_lake_km": 0.0,
+   "lat": 45.985,
+   "lon": 8.975,
+   "municipality": "Lugano"
+  },
+  "lugano_centro": {
+   "area": "Centro",
+   "bfs": 5192,
+   "dist_center_km": 0.16767222605229024,
+   "dist_lake_km": 0.25956464418907343,
+   "lat": 46.005,
+   "lon": 8.95,
+   "municipality": "Lugano"
+  },
+  "massagno": {
+   "area": "Massagno",
+   "bfs": 5196,
+   "dist_center_km": 1.208606974054073,
+   "dist_lake_km": 1.29903382560327,
+   "lat": 46.013,
+   "lon": 8.943,
+   "municipality": "Massagno"
+  },
+  "outside": {
+   "area": null,
+   "bfs": null,
+   "dist_center_km": 155.85266534028975,
+   "dist_lake_km": 134.70724030241618,
+   "lat": 47.3769,
+   "lon": 8.5417,
+   "municipality": null
+  },
+  "paradiso": {
+   "area": "Paradiso",
+   "bfs": 5210,
+   "dist_center_km": 1.6813739939034542,
+   "dist_lake_km": 0.34638785597654526,
+   "lat": 45.989,
+   "lon": 8.946,
+   "municipality": "Paradiso"
+  },
+  "pregassona": {
+   "area": "Pregassona",
+   "bfs": 5192,
+   "dist_center_km": 2.7749071266555374,
+   "dist_lake_km": 2.078941648048962,
+   "lat": 46.024,
+   "lon": 8.972,
+   "municipality": "Lugano"
+  }
+ },
+ "pool": [
+  {
+   "key": "homegate:0",
+   "latitude": 46.007354570881986,
+   "living_space_m2": null,
+   "longitude": 8.957356870230067,
+   "price": 568.0,
+   "rooms": 1.5
+  },
+  {
+   "key": "homegate:1",
+   "latitude": 45.98854172723145,
+   "living_space_m2": 58.0,
+   "longitude": 8.946028427503258,
+   "price": 760.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:2",
+   "latitude": 45.99341144431017,
+   "living_space_m2": 126.0,
+   "longitude": 8.952891161663834,
+   "price": 1257.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:3",
+   "latitude": 45.9991966268617,
+   "living_space_m2": 100.0,
+   "longitude": 8.951325765225302,
+   "price": 2123.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:4",
+   "latitude": 45.994340746729875,
+   "living_space_m2": null,
+   "longitude": 8.961683939613255,
+   "price": 1050.0,
+   "rooms": 1.5
+  },
+  {
+   "key": "homegate:5",
+   "latitude": 46.0174375460985,
+   "living_space_m2": 82.0,
+   "longitude": 8.943431625148298,
+   "price": 1906.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:6",
+   "latitude": 46.00208372116158,
+   "living_space_m2": 87.0,
+   "longitude": 8.949077204711418,
+   "price": 1471.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:7",
+   "latitude": 45.98989417963646,
+   "living_space_m2": 49.0,
+   "longitude": 8.92447887350787,
+   "price": 997.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:8",
+   "latitude": 45.992118910723754,
+   "living_space_m2": null,
+   "longitude": 8.941098861037204,
+   "price": 1800.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:9",
+   "latitude": 45.999425297417446,
+   "living_space_m2": 44.0,
+   "longitude": 8.965363388115385,
+   "price": 858.0,
+   "rooms": 1.5
+  },
+  {
+   "key": "homegate:10",
+   "latitude": 46.022957788082586,
+   "living_space_m2": 77.0,
+   "longitude": 8.943184940853556,
+   "price": 1302.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:11",
+   "latitude": 45.99821735678177,
+   "living_space_m2": 92.0,
+   "longitude": 8.942985231821075,
+   "price": 1627.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:12",
+   "latitude": 46.001274764192395,
+   "living_space_m2": null,
+   "longitude": 8.93782092818015,
+   "price": 1410.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:13",
+   "latitude": 46.00514045378158,
+   "living_space_m2": 100.0,
+   "longitude": 8.955798342896859,
+   "price": 1705.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:14",
+   "latitude": 45.99959874063737,
+   "living_space_m2": 119.0,
+   "longitude": 8.951779901633717,
+   "price": 1734.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:15",
+   "latitude": 46.022806608725666,
+   "living_space_m2": 145.0,
+   "longitude": 8.938131331403696,
+   "price": 2123.0,
+   "rooms": 5.5
+  },
+  {
+   "key": "homegate:16",
+   "latitude": 45.99468475052975,
+   "living_space_m2": null,
+   "longitude": 8.956674503740892,
+   "price": 1070.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:17",
+   "latitude": 46.00744203125146,
+   "living_space_m2": 108.0,
+   "longitude": 8.95260105879843,
+   "price": 1826.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:18",
+   "latitude": 46.00160437968984,
+   "living_space_m2": 114.0,
+   "longitude": 8.957540333794322,
+   "price": 1828.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:19",
+   "latitude": 46.00621196373216,
+   "living_space_m2": 65.0,
+   "longitude": 8.943585204915728,
+   "price": 1111.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:20",
+   "latitude": 45.9882335704158,
+   "living_space_m2": null,
+   "longitude": 8.967380087577354,
+   "price": 594.0,
+   "rooms": 1.5
+  },
+  {
+   "key": "homegate:21",
+   "latitude": 46.017681126951075,
+   "living_space_m2": 147.0,
+   "longitude": 8.954098676059344,
+   "price": 2220.0,
+   "rooms": 5.5
+  },
+  {
+   "key": "homegate:22",
+   "latitude": 45.99878472492836,
+   "living_space_m2": 66.0,
+   "longitude": 8.948831104830237,
+   "price": 1103.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:23",
+   "latitude": 46.000341632620675,
+   "living_space_m2": 68.0,
+   "longitude": 8.944811657183926,
+   "price": 1117.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:24",
+   "latitude": 45.99065023738131,
+   "living_space_m2": null,
+   "longitude": 8.947551726283118,
+   "price": 2098.0,
+   "rooms": 5.5
+  },
+  {
+   "key": "homegate:25",
+   "latitude": 45.992703047318166,
+   "living_space_m2": 100.0,
+   "longitude": 8.958587919943195,
+   "price": 1801.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:26",
+   "latitude": 46.00564239433168,
+   "living_space_m2": 87.0,
+   "longitude": 8.947310333079015,
+   "price": 1407.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:27",
+   "latitude": 46.009864998861104,
+   "living_space_m2": 123.0,
+   "longitude": 8.960781438737081,
+   "price": 1828.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:28",
+   "latitude": 46.007532546907534,
+   "living_space_m2": null,
+   "longitude": 8.955806761725615,
+   "price": 634.0,
+   "rooms": 1.5
+  },
+  {
+   "key": "homegate:29",
+   "latitude": 46.01208970249689,
+   "living_space_m2": 115.0,
+   "longitude": 8.963464951738114,
+   "price": 1666.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:30",
+   "latitude": 46.007144889121896,
+   "living_space_m2": 75.0,
+   "longitude": 8.958141042283911,
+   "price": 1299.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:31",
+   "latitude": 46.000284618333566,
+   "living_space_m2": 41.0,
+   "longitude": 8.949370607336641,
+   "price": 814.0,
+   "rooms": 1.5
+  },
+  {
+   "key": "homegate:32",
+   "latitude": 46.00836525989445,
+   "living_space_m2": null,
+   "longitude": 8.930906600578433,
+   "price": 1707.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:33",
+   "latitude": 46.00593603240408,
+   "living_space_m2": 142.0,
+   "longitude": 8.95298570580497,
+   "price": 2143.0,
+   "rooms": 5.5
+  },
+  {
+   "key": "homegate:34",
+   "latitude": 45.998994247334586,
+   "living_space_m2": 55.0,
+   "longitude": 8.957890760328883,
+   "price": 993.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:35",
+   "latitude": 46.007260727185404,
+   "living_space_m2": 106.0,
+   "longitude": 8.951628922813871,
+   "price": 1680.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:36",
+   "latitude": 46.01285697394529,
+   "living_space_m2": null,
+   "longitude": 8.955564317167498,
+   "price": 1058.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:37",
+   "latitude": 46.00234571323934,
+   "living_space_m2": 119.0,
+   "longitude": 8.945283799021524,
+   "price": 1789.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:38",
+   "latitude": 45.99643794902569,
+   "living_space_m2": 117.0,
+   "longitude": 8.94619522418039,
+   "price": 1816.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:39",
+   "latitude": 46.007187113729614,
+   "living_space_m2": 56.0,
+   "longitude": 8.94057610956101,
+   "price": 963.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:40",
+   "latitude": 46.019007217378324,
+   "living_space_m2": null,
+   "longitude": 8.963619004028224,
+   "price": 1918.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:41",
+   "latitude": 45.99789437956838,
+   "living_space_m2": 109.0,
+   "longitude": 8.951583942635931,
+   "price": 1638.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:42",
+   "latitude": 45.99907690377884,
+   "living_space_m2": 112.0,
+   "longitude": 8.945075139154524,
+   "price": 1715.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:43",
+   "latitude": 45.998636024679655,
+   "living_space_m2": 128.0,
+   "longitude": 8.936681474927703,
+   "price": 2025.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:44",
+   "latitude": 46.01223017408163,
+   "living_space_m2": null,
+   "longitude": 8.948466927237668,
+   "price": 1318.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:45",
+   "latitude": 45.98162801743087,
+   "living_space_m2": 121.0,
+   "longitude": 8.964426311919624,
+   "price": 1841.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:46",
+   "latitude": 46.00365845370747,
+   "living_space_m2": 135.0,
+   "longitude": 8.954619216464172,
+   "price": 2109.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:47",
+   "latitude": 46.01192263915761,
+   "living_space_m2": 42.0,
+   "longitude": 8.942754784269747,
+   "price": 822.0,
+   "rooms": 1.5
+  },
+  {
+   "key": "homegate:48",
+   "latitude": 45.99186616829098,
+   "living_space_m2": null,
+   "longitude": 8.964294949602351,
+   "price": 2164.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:49",
+   "latitude": 46.014889774081624,
+   "living_space_m2": 77.0,
+   "longitude": 8.96428510149498,
+   "price": 1164.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:50",
+   "latitude": 46.005353090084704,
+   "living_space_m2": 88.0,
+   "longitude": 8.959807761712192,
+   "price": 1501.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:51",
+   "latitude": 45.99450964082745,
+   "living_space_m2": 48.0,
+   "longitude": 8.95788816868268,
+   "price": 864.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:52",
+   "latitude": 46.002041398193775,
+   "living_space_m2": null,
+   "longitude": 8.96155651780064,
+   "price": 1780.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:53",
+   "latitude": 45.98465507878734,
+   "living_space_m2": 65.0,
+   "longitude": 8.955432590463456,
+   "price": 1176.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:54",
+   "latitude": 45.99434428963814,
+   "living_space_m2": 135.0,
+   "longitude": 8.95775000817524,
+   "price": 2137.0,
+   "rooms": 4.5
+  },
+  {
+   "key": "homegate:55",
+   "latitude": 46.0182690381755,
+   "living_space_m2": 63.0,
+   "longitude": 8.942199746642187,
+   "price": 1159.0,
+   "rooms": 2.5
+  },
+  {
+   "key": "homegate:56",
+   "latitude": 45.991061959517616,
+   "living_space_m2": null,
+   "longitude": 8.964995578106517,
+   "price": 1566.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:57",
+   "latitude": 46.01844571731911,
+   "living_space_m2": 78.0,
+   "longitude": 8.952311801900274,
+   "price": 1415.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:58",
+   "latitude": 45.9991842641181,
+   "living_space_m2": 104.0,
+   "longitude": 8.970242118077634,
+   "price": 1620.0,
+   "rooms": 3.5
+  },
+  {
+   "key": "homegate:59",
+   "latitude": 46.009946628839764,
+   "living_space_m2": 54.0,
+   "longitude": 8.929577520263782,
+   "price": 966.0,
+   "rooms": 2.5
+  }
+ ],
+ "props": [
+  {
+   "area": "Centro",
+   "dist_center_km": 1.2,
+   "dist_lake_km": 0.3,
+   "has_balcony": true,
+   "latitude": 46.003,
+   "living_space_m2": 85.0,
+   "longitude": 8.951,
+   "rooms": 3.5,
+   "year_built": 1985
+  },
+  {
+   "area": "Nowhere",
+   "dist_center_km": 9.5,
+   "dist_lake_km": null,
+   "floor": 0,
+   "is_furnished": true,
+   "latitude": 46.02,
+   "living_space_m2": 45.0,
+   "longitude": 8.97,
+   "rooms": null
+  },
+  {
+   "area": "Besso",
+   "attic": true,
+   "dist_center_km": 2.0,
+   "dist_lake_km": 4.0,
+   "floor": 6,
+   "garden": true,
+   "has_elevator": true,
+   "has_parking": true,
+   "lake_view": true,
+   "latitude": 46.009,
+   "living_space_m2": 140.0,
+   "longitude": 8.941,
+   "renovated": true,
+   "rooms": 5.5,
+   "year_built": 2020
+  },
+  {
+   "area": "Molino",
+   "dist_center_km": 0.5,
+   "living_space_m2": 70.0,
+   "rooms": 2.5
+  },
+  {
+   "area": "Paradiso",
+   "dist_center_km": 1.0,
+   "latitude": 45.99,
+   "living_space_m2": null,
+   "longitude": 8.946,
+   "rooms": 3.5
+  }
+ ],
+ "results": [
+  {
+   "class": "high",
+   "comps": [
+    {
+     "adjusted": 1441.2318724858083,
+     "dist": 0.21439522388948318,
+     "key": "homegate:6",
+     "price": 1471.0
+    },
+    {
+     "adjusted": 1378.5270187542703,
+     "dist": 0.4253000293043402,
+     "key": "homegate:26",
+     "price": 1407.0
+    },
+    {
+     "adjusted": 1455.9240606342646,
+     "dist": 0.749755241502851,
+     "key": "homegate:50",
+     "price": 1501.0
+    },
+    {
+     "adjusted": 1517.6623249100628,
+     "dist": 0.9067877956630884,
+     "key": "homegate:11",
+     "price": 1627.0
+    },
+    {
+     "adjusted": 1840.3687272968655,
+     "dist": 0.9159778194154874,
+     "key": "homegate:3",
+     "price": 2123.0
+    },
+    {
+     "adjusted": 1478.0163353938558,
+     "dist": 0.9243314371025113,
+     "key": "homegate:13",
+     "price": 1705.0
+    },
+    {
+     "adjusted": 1450.0831743460574,
+     "dist": 1.3813287662039386,
+     "key": "homegate:30",
+     "price": 1299.0
+    },
+    {
+     "adjusted": 1561.2360234864127,
+     "dist": 1.5198002891484923,
+     "key": "homegate:25",
+     "price": 1801.0
+    }
+   ],
+   "fair": 1449.18494350763,
+   "hedonic": 1431.4862456557141,
+   "log": 7.27875656944696,
+   "method": "blend",
+   "model_range": [
+    1378.5073598078625,
+    1523.4862444128926
+   ],
+   "per_m2": 17.049234629501527,
+   "range50": [
+    1357.9063975444192,
+    1546.5992385682928
+   ],
+   "range80": [
+    1280.6792475060845,
+    1639.861819092399
+   ],
+   "sigma": 0.05,
+   "sigma_pred": 0.09645393481922658,
+   "tau2": 0.00680336154211161
+  },
+  {
+   "class": "high",
+   "comps": [],
+   "fair": 1252.2083271351555,
+   "hedonic": 1252.2083271351555,
+   "log": 7.132663933293216,
+   "method": "hedonic",
+   "model_range": [
+    1191.1374063757758,
+    1316.410420958562
+   ],
+   "per_m2": 27.826851714114568,
+   "range50": [
+    1173.3365752197178,
+    1336.3818427402193
+   ],
+   "range80": [
+    1106.6063205395567,
+    1416.9679545857734
+   ],
+   "sigma": 0.05,
+   "sigma_pred": 0.09645393481922658,
+   "tau2": 0.00680336154211161
+  },
+  {
+   "class": "high",
+   "comps": [
+    {
+     "adjusted": 2116.4444639807384,
+     "dist": 0.9897674989578437,
+     "key": "homegate:33",
+     "price": 2143.0
+    },
+    {
+     "adjusted": 2126.7981023110137,
+     "dist": 1.4188734633510538,
+     "key": "homegate:21",
+     "price": 2220.0
+    },
+    {
+     "adjusted": 2063.7424140425214,
+     "dist": 1.5215525882166865,
+     "key": "homegate:37",
+     "price": 1789.0
+    },
+    {
+     "adjusted": 2058.510642980601,
+     "dist": 1.557734993196734,
+     "key": "homegate:15",
+     "price": 2123.0
+    },
+    {
+     "adjusted": 2177.5128263955157,
+     "dist": 1.5790662207974164,
+     "key": "homegate:46",
+     "price": 2109.0
+    },
+    {
+     "adjusted": 2190.9699721204333,
+     "dist": 1.6231177857260275,
+     "key": "homegate:43",
+     "price": 2025.0
+    },
+    {
+     "adjusted": 2000.2958892955464,
+     "dist": 1.855585750201908,
+     "key": "homegate:14",
+     "price": 1734.0
+    },
+    {
+     "adjusted": 2293.9018809560007,
+     "dist": 1.875719580249005,
+     "key": "homegate:17",
+     "price": 1826.0
+    }
+   ],
+   "fair": 1892.711072040314,
+   "hedonic": 1686.6277046814096,
+   "log": 7.545765509893201,
+   "method": "blend",
+   "model_range": [
+    1800.4024638030373,
+    1989.752443826861
+   ],
+   "per_m2": 13.519364800287958,
+   "range50": [
+    1773.4965333036992,
+    2019.9392189116509
+   ],
+   "range80": [
+    1672.6338500454217,
+    2141.745010198564
+   ],
+   "sigma": 0.05,
+   "sigma_pred": 0.09645393481922658,
+   "tau2": 0.00680336154211161
+  },
+  {
+   "class": "high",
+   "comps": [],
+   "fair": 1076.7377763753716,
+   "hedonic": 1076.7377763753716,
+   "log": 6.981691171536716,
+   "method": "hedonic",
+   "model_range": [
+    1024.2246553597233,
+    1131.9433026796191
+   ],
+   "per_m2": 15.38196823393388,
+   "range50": [
+    1008.9182347416317,
+    1149.1161514893965
+   ],
+   "range80": [
+    951.5388159306565,
+    1218.4098217158473
+   ],
+   "sigma": 0.05,
+   "sigma_pred": 0.09645393481922658,
+   "tau2": 0.00680336154211161
+  },
+  {
+   "class": "low",
+   "comps": [
+    {
+     "adjusted": 1627.0,
+     "dist": 0.9410500708006498,
+     "key": "homegate:11",
+     "price": 1627.0
+    },
+    {
+     "adjusted": 1009.8926000570762,
+     "dist": 1.013006698963165,
+     "key": "homegate:1",
+     "price": 760.0
+    },
+    {
+     "adjusted": 1801.0,
+     "dist": 1.018567825652367,
+     "key": "homegate:25",
+     "price": 1801.0
+    },
+    {
+     "adjusted": 1354.5994890176296,
+     "dist": 1.09494807781179,
+     "key": "homegate:8",
+     "price": 1800.0
+    },
+    {
+     "adjusted": 2123.0000000000005,
+     "dist": 1.1003439730936593,
+     "key": "homegate:3",
+     "price": 2123.0
+    },
+    {
+     "adjusted": 945.9619764973111,
+     "dist": 1.1946685503789491,
+     "key": "homegate:2",
+     "price": 1257.0
+    },
+    {
+     "adjusted": 1366.640373364452,
+     "dist": 1.228999082656531,
+     "key": "homegate:38",
+     "price": 1816.0
+    },
+    {
+     "adjusted": 1471.0000000000007,
+     "dist": 1.3616426770987677,
+     "key": "homegate:6",
+     "price": 1471.0
+    }
+   ],
+   "fair": 1438.3399604595163,
+   "hedonic": 1459.582853283788,
+   "log": 7.2712449223425235,
+   "method": "blend",
+   "model_range": [
+    1255.340765859385,
+    1648.0161388198069
+   ],
+   "range50": [
+    1291.9583980810908,
+    1601.3068570376925
+   ],
+   "range80": [
+    1172.992836656105,
+    1763.7122556965921
+   ],
+   "sigma": 0.13608258105212653,
+   "sigma_pred": 0.15912834570848838,
+   "tau2": 0.00680336154211161
+  }
+ ]
+}
