@@ -1,0 +1,31 @@
+name: daily-rent
+
+on:
+  schedule:
+    - cron: "0 5 * * *"   # 05:00 UTC every day
+  workflow_dispatch:
+    inputs:
+      skip_scrape:
+        description: "Only rebuild and deploy the site from the existing database (no scraping)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Shared with daily-buy.yml: the two never write the database at the same time.
+concurrency:
+  group: data-db
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    uses: ./.github/workflows/scrape.yml
+    with:
+      offer: rent
+      skip_scrape: ${{ inputs.skip_scrape || false }}
+    secrets: inherit
+    permissions:
+      contents: write   # push the database to the `data` branch
+      pages: write
+      id-token: write

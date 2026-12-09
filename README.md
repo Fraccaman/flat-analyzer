@@ -63,15 +63,15 @@ Edit `config.yaml` to change the searches (`offer_type: buy` for flats for sale)
 
 ## Daily GitHub Action
 
-`.github/workflows/daily.yml` runs at 05:00 UTC, and you can also start it by hand.
+Two scheduled workflows share one database: `.github/workflows/daily-rent.yml` scrapes rentals at 05:00 UTC and `daily-buy.yml` scrapes flats for sale at 17:00 UTC. You can also start either one by hand. Both call the reusable `scrape.yml` and share the `data-db` concurrency group, so they never write the database at the same time. Each run:
 
 1. Restores `flatprice.db` from the orphan `data` branch. The first run creates that branch.
-2. Runs `xvfb-run uv run flatprice run`, which uses headful Chrome on a virtual display.
+2. Runs `xvfb-run uv run flatprice run --offer rent|buy`, which uses headful Chrome on a virtual display. Listings of the other offer type are untouched (delisting is per search).
 3. Commits the database back to `data` and deploys `dist/` to GitHub Pages.
 
 Setup: Settings → Pages → Source: **GitHub Actions**.
 
-If any search fails, the run continues with the others. If zero listings are scraped, the job fails and the current site stays up. Screenshots of blocked pages are uploaded as the `debug` artifact.
+If any search fails, the run continues with the others. If zero listings are scraped, the job fails and the current site stays up. Screenshots of blocked pages are uploaded as the `debug-rent` / `debug-buy` artifact.
 
 **If DataDome blocks GitHub's IPs**, you have two options:
 - Add a `PROXY_URL` secret (`http://user:pass@host:port`, ideally a residential proxy).

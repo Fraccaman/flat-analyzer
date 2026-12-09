@@ -1,22 +1,17 @@
-name: daily
+name: scrape
 
+# Reusable: scrape one offer type (rent / buy), commit the database to the
+# `data` branch and deploy the site. Called by daily-rent.yml and daily-buy.yml.
 on:
-  schedule:
-    - cron: "0 5 * * *"   # 05:00 UTC every day
-  workflow_dispatch:
+  workflow_call:
     inputs:
+      offer:
+        description: "rent or buy"
+        type: string
+        required: true
       skip_scrape:
-        description: "Only rebuild and deploy the site from the existing database (no scraping)"
         type: boolean
         default: false
-
-# Least privilege by default; each job asks for what it needs.
-permissions:
-  contents: read
-
-concurrency:
-  group: daily
-  cancel-in-progress: false
 
 jobs:
   scrape-and-build:
@@ -81,19 +76,20 @@ jobs:
         if: ${{ !inputs.skip_scrape }}
         env:
           PROXY_URL: ${{ secrets.PROXY_URL }}
+          OFFER: ${{ inputs.offer }}
         run: |
           # Headful Chrome needs a display; use a virtual one if none is available.
           if [ "$RUNNER_OS" = "Linux" ] && [ -z "${DISPLAY:-}" ]; then
-            xvfb-run -a uv run flatprice run
+            xvfb-run -a uv run flatprice run --offer "$OFFER"
           else
-            uv run flatprice run
+            uv run flatprice run --offer "$OFFER"
           fi
 
       - name: Upload debug captures
         if: ${{ always() && !inputs.skip_scrape }}
         uses: actions/upload-artifact@v5
         with:
-          name: debug
+          name: debug-${{ inputs.offer }}
           path: data/debug/
           if-no-files-found: ignore
           retention-days: 7
@@ -102,6 +98,7 @@ jobs:
         if: ${{ !inputs.skip_scrape }}
         env:
           DATA_BRANCH_EXISTS: ${{ steps.databranch.outputs.exists }}
+          OFFER: ${{ inputs.offer }}
         run: |
           if [ "$DATA_BRANCH_EXISTS" != "true" ]; then
             # First run: create the orphan branch as a worktree of the main
@@ -118,7 +115,7 @@ jobs:
             echo "no changes"
             exit 0
           fi
-          git commit -q -m "data: $(date -u +%Y-%m-%d)"
+          git commit -q -m "data: $(date -u +%Y-%m-%d) ($OFFER)"
           git push origin HEAD:data
 
       - uses: actions/configure-pages@v5
