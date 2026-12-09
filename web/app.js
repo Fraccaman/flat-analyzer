@@ -10,7 +10,10 @@ const $ = (sel) => document.querySelector(sel);
 const OFFER = offerFromSearch(window.location.search);
 const STORE_KEY = OFFERS.rent.weightsKey; // tax profile (shared by both offer types) + rent weights
 const THEME_KEY = "flatprice.theme";
-const ROW_CAP_STEP = 500;
+// Phones (same breakpoint as style.css): details in a bottom sheet, preview map, shorter list pages.
+const PHONE_MQ = window.matchMedia("(max-width: 860px)");
+const isPhone = () => PHONE_MQ.matches;
+const capStep = () => (isPhone() ? 50 : 500); // rows rendered per "Show more"
 const WEIGHT_LABELS = { value: "Value", tax: "Tax", price_drop: "Price drop", market_time: "Market time", yield: "Yield" };
 // Components with a weight slider for this offer type (yield exists for sales only).
 const MODE_COMPONENTS = OFFER.components;
@@ -24,7 +27,7 @@ const state = {
   weights: null,
   calc: null,
   sort: { key: "score", dir: "desc" },
-  cap: ROW_CAP_STEP,
+  cap: 0, // set from capStep() in main
   excludedMunis: new Set(),
   excludedPortals: new Set(),
   activeKey: null,
@@ -555,15 +558,17 @@ function initMap() {
     l._latlng = L.latLng(l.latitude, l.longitude);
     pts.push(l._latlng);
     const m = L.circleMarker(l._latlng, { renderer, radius: 6, weight: 1, color: "#ffffff", fillOpacity: 0.92 });
-    m.bindPopup(() => popupHtml(l), { maxWidth: 300, minWidth: 280, autoPanPadding: [20, 20] });
     m.bindTooltip(() => `${esc(l.verdict ? VERDICT_BY_ID[l.verdict].label : "No estimate")} · CHF ${chf(l.price)}`, { direction: "top", offset: [0, -6] });
     m.on("click", () => selectListing(l.key, { fromMap: true }));
-    m.on("popupclose", () => {
-      if (activeMarker === m) styleMarker(l, false);
-    });
     l._marker = m;
   }
   if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [20, 20], maxZoom: 15 });
+  map.on("popupopen", (e) => restHistory(e.popup.getElement()));
+  map.on("popupclose", (e) => {
+    if (e.popup === activePopup && activeMarker) styleMarker(state.byKey.get(state.activeKey), false);
+  });
+  syncMapGestures();
+  PHONE_MQ.addEventListener("change", syncMapGestures);
   let t = null;
   map.on("moveend", () => {
     if (!$("#filters").elements.in_view.checked) return;
@@ -807,8 +812,7 @@ function setHistPoint(box, idx) {
 const restHistory = (el) => el?.querySelectorAll(".hist").forEach((box) => setHistPoint(box, null));
 function wireHistory(root) {
   const boxOf = (e) => e.target.closest?.(".hist-svg")?.closest(".hist") || null;
-  if (map) map.on("popupopen", (e) => restHistory(e.popup.getElement()));
-  root.addEventListener("pointermove", (e) => {
+  const scrub = (e) => {
     const box = boxOf(e);
     const pts = box && chartPoints(state.byKey.get(box.dataset.hist));
     if (!pts) return;
@@ -816,7 +820,9 @@ function wireHistory(root) {
     const geo = historyGeometry(pts);
     const rect = svg.getBoundingClientRect();
     setHistPoint(box, nearestIndex(geo.points, ((e.clientX - rect.left) / rect.width) * geo.width));
-  });
+  };
+  root.addEventListener("pointermove", scrub);
+  root.addEventListener("pointerdown", scrub); // touch: a tap picks a point
   root.addEventListener("pointerout", (e) => {
     const box = boxOf(e);
     if (box && !box.querySelector("svg").contains(e.relatedTarget)) setHistPoint(box, null);
@@ -864,6 +870,81 @@ function popupSources(l) {
   );
 }
 
+/* ---------- listing details: map popup (desktop) or bottom sheet (phone) ---------- */
+let activePopup = null;
+let sheetReturnFocus = null;
+const sheetOpen = () => !$("#sheet").hidden;
+function showDetail(l) {
+  if (isPhone()) return openSheet(l);
+  closeSheet();
+  if (!map || !l._latlng) return;
+  activePopup = L.popup({ maxWidth: 300, minWidth: 280, autoPanPadding: [20, 20], offset: [0, -4] })
+    .setLatLng(l._latlng)
+    .setContent(popupHtml(l))
+    .openOn(map);
+}
+function openSheet(l) {
+  if (map) map.closePopup();
+  const body = $("#sheet-body");
+  body.innerHTML = popupHtml(l);
+  body.scrollTop = 0;
+  restHistory(body);
+  if (!sheetOpen()) sheetReturnFocus = document.activeElement;
+  $("#sheet").hidden = false;
+  $("#sheet-backdrop").hidden = false;
+  document.body.classList.add("sheet-open");
+  $("#sheet").focus({ preventScroll: true });
+}
+function closeSheet() {
+  if (!sheetOpen()) return;
+  $("#sheet").hidden = true;
+  $("#sheet-backdrop").hidden = true;
+  document.body.classList.remove("sheet-open");
+  const l = state.byKey.get(state.activeKey);
+  if (l) styleMarker(l, false);
+  sheetReturnFocus?.focus?.({ preventScroll: true });
+  sheetReturnFocus = null;
+}
+/** Re-render the open details after the tax profile / weights change. */
+function refreshDetail() {
+  const l = state.byKey.get(state.activeKey);
+  if (!l) return;
+  if (sheetOpen()) {
+    const body = $("#sheet-body");
+    const top = body.scrollTop;
+    body.innerHTML = popupHtml(l);
+    restHistory(body);
+    body.scrollTop = top;
+  } else if (activePopup?.isOpen()) {
+    activePopup.setContent(popupHtml(l));
+    restHistory(activePopup.getElement());
+  }
+}
+function closeDetail() {
+  closeSheet();
+  if (map) map.closePopup();
+}
+
+/* ---------- phone map: one finger scrolls the page; "Full map" pans ---------- */
+// The preview map never traps the page scroll (one finger scrolls, pinch still zooms);
+// the full-screen map drags normally. Desktop: always draggable.
+const mapFull = () => $(".map-pane").classList.contains("full");
+function syncMapGestures() {
+  if (!map) return;
+  const drag = !isPhone() || mapFull();
+  drag ? map.dragging.enable() : map.dragging.disable();
+  if (!isPhone() && mapFull()) setMapFull(false);
+}
+function setMapFull(on) {
+  $(".map-pane").classList.toggle("full", on);
+  document.body.classList.toggle("map-full", on);
+  const b = $("#map-full");
+  b.setAttribute("aria-pressed", String(on));
+  b.textContent = on ? "Close map" : "Full map";
+  syncMapGestures();
+  if (map) map.invalidateSize();
+}
+
 /* ---------- selection ---------- */
 function selectListing(key, { fromMap = false } = {}) {
   const prev = state.activeKey ? state.byKey.get(state.activeKey) : null;
@@ -876,23 +957,27 @@ function selectListing(key, { fromMap = false } = {}) {
   document.querySelectorAll("#tbody tr.active, #cards .card.active").forEach((el) => el.classList.remove("active"));
   document.querySelector(`#cards .card[data-key="${CSS.escape(key)}"]`)?.classList.add("active");
   if (fromMap) {
+    showDetail(l);
     const idx = state.visible.indexOf(l);
     if (idx >= state.cap) {
-      state.cap = Math.ceil((idx + 1) / ROW_CAP_STEP) * ROW_CAP_STEP;
+      state.cap = Math.ceil((idx + 1) / capStep()) * capStep();
       renderTable();
     }
     const tr = document.querySelector(`#tbody tr[data-key="${CSS.escape(key)}"]`);
     if (tr) {
       tr.classList.add("active");
-      if (!window.matchMedia("(max-width: 860px)").matches) tr.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (!isPhone()) tr.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   } else {
     const tr = document.querySelector(`#tbody tr[data-key="${CSS.escape(key)}"]`);
     if (tr) tr.classList.add("active");
-    if (map && l._marker) {
-      if (!markerLayer.hasLayer(l._marker)) markerLayer.addLayer(l._marker);
-      if (window.matchMedia("(max-width: 860px)").matches) $("#map").scrollIntoView({ behavior: "smooth" });
-      map.once("moveend", () => l._marker.openPopup());
+    if (map && l._marker && !markerLayer.hasLayer(l._marker)) markerLayer.addLayer(l._marker);
+    if (isPhone()) {
+      // the sheet covers the map: centre the marker behind it without animation
+      showDetail(l);
+      if (map && l._latlng) map.setView(l._latlng, Math.max(map.getZoom(), 15), { animate: false });
+    } else if (map && l._marker) {
+      map.once("moveend", () => showDetail(l));
       map.flyTo(l._latlng, Math.max(map.getZoom(), 15), { duration: 0.6 });
     }
   }
@@ -938,10 +1023,7 @@ function onSettingsChange() {
   writeHash();
   rescore();
   renderTable();
-  if (activeMarker && activeMarker.isPopupOpen()) {
-    activeMarker.setPopupContent(popupHtml(state.byKey.get(state.activeKey)));
-    restHistory(activeMarker.getPopup().getElement());
-  }
+  refreshDetail();
 }
 
 function buildMuniFilter() {
@@ -991,6 +1073,7 @@ function renderMeta() {
     (multi ? ` (${nf0.format(multi)} on several)` : "") +
     (susp ? ` · ${susp} flagged` : "") +
     qualityNote(d.stats && d.stats.quality);
+  $("#meta").title = $("#meta").textContent; // phones show one truncated line
 }
 // Data-quality note: prices corrected because homegate served manipulated values.
 function qualityNote(q) {
@@ -1032,7 +1115,7 @@ function debounce(fn, ms) {
 
 function wire() {
   const refilter = debounce(() => {
-    state.cap = ROW_CAP_STEP;
+    state.cap = capStep();
     renderTable();
   }, 150);
   $("#filters").addEventListener("input", (e) => {
@@ -1094,18 +1177,32 @@ function wire() {
     if (c) selectListing(c.dataset.key);
   });
   $("#more").addEventListener("click", () => {
-    state.cap += ROW_CAP_STEP;
+    state.cap += capStep();
     renderTable();
   });
   $("#theme").addEventListener("click", () => applyTheme(THEMES[(THEMES.indexOf(currentTheme()) + 1) % THEMES.length]));
   wireHistory($("#map"));
-  // comparable links inside map popups
-  $("#map").addEventListener("click", (e) => {
+  wireHistory($("#sheet"));
+  // comparable links inside the details (map popup or sheet)
+  const openComp = (e) => {
     const a = e.target.closest("a[data-comp]");
     if (!a) return;
     e.preventDefault();
-    if (activeMarker) activeMarker.closePopup();
+    closeDetail();
     selectListing(a.dataset.comp);
+  };
+  $("#map").addEventListener("click", openComp);
+  $("#sheet").addEventListener("click", openComp);
+  $("#sheet-close").addEventListener("click", closeSheet);
+  $("#sheet-backdrop").addEventListener("click", closeSheet);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (sheetOpen()) closeSheet();
+    else if (mapFull()) setMapFull(false);
+  });
+  $("#map-full").addEventListener("click", () => setMapFull(!mapFull()));
+  PHONE_MQ.addEventListener("change", () => {
+    if (!isPhone()) closeSheet();
   });
 }
 
@@ -1159,6 +1256,7 @@ async function main() {
   state.profile = { ...state.defaults.tax_profile, ...(stored.profile || {}), ...(fromHash.profile || {}) };
   state.weights = { ...state.defaults.weights, ...(stored.weights || {}), ...(fromHash.weights || {}) };
 
+  state.cap = capStep();
   renderMeta();
   updateModeLinks();
   buildReferenceSelect();

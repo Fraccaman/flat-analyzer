@@ -530,20 +530,48 @@ td.c-ad a:hover { text-decoration: underline; }
 /* ---------- mobile ---------- */
 @media (max-width: 860px) {
   body { height: auto; display: block; }
-  .top { flex-wrap: wrap; gap: 12px; }
-  .brand { flex: 1 1 0; }
-  .stats { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  /* header: one line of title + meta, switch, then the stats as a swipeable strip */
+  .top { flex-wrap: wrap; gap: 8px 10px; padding: 10px var(--gutter); }
+  .brand { flex: 1 1 0; min-width: 0; gap: 10px; }
+  .brand > div { min-width: 0; }
+  .logo { width: 32px; height: 32px; border-radius: 9px; }
+  .logo svg { width: 18px; height: 18px; }
+  .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .74rem; }
+  .theme-btn { order: 1; }
+  .mode-switch { order: 2; flex: 1 1 100%; }
+  .mode-switch a { flex: 1; text-align: center; padding: 9px 12px; }
+  .stats {
+    order: 3; flex: 1 1 100%; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+    margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter);
+  }
+  .stats::-webkit-scrollbar { display: none; }
   .layout { display: block; }
-  .map-pane { height: 42vh; height: 42svh; border-right: 0; border-bottom: 1px solid var(--border); }
+  /* preview map: one finger scrolls the page (app.js syncMapGestures); "Full map" pans */
+  .map-pane { height: 34vh; height: 34svh; min-height: 220px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .map-pane.full { position: fixed; inset: 0; z-index: 1000; height: auto; min-height: 0; border: 0; }
+  body.map-full { overflow: hidden; }
+  .map-full-btn {
+    display: inline-flex; align-items: center; position: absolute; z-index: 900; top: 10px; right: 10px;
+    padding: 8px 14px; border-radius: 999px; font-size: .8rem; font-weight: 600;
+    background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+  }
+  .map-pane.full .map-full-btn { top: max(10px, env(safe-area-inset-top)); }
+  .leaflet-touch .leaflet-bar a { width: 36px; height: 36px; line-height: 36px; }
   .list-pane { overflow: visible; }
-  .top h1 { font-size: 1.08rem; }
+  .top h1 { font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cards { grid-auto-columns: 78%; margin: 0 calc(-1 * var(--gutter)); padding: 2px var(--gutter) 10px; scroll-padding: 0 var(--gutter); }
   .toolbar .search { flex-basis: 100%; }
   .toolbar .inline { flex: 1 1 0; }
   .toolbar .inline select { flex: 1; width: 100%; }
   .table-head #deal-note { display: none; }
-  .stat { padding: 6px 10px; }
-  .stat dd { font-size: 1rem; }
+  .stat { flex: none; min-width: 0; padding: 5px 10px; border-radius: 10px; }
+  .stat dt { font-size: .6rem; }
+  .stat dd { font-size: .95rem; }
+
+  /* comfortable tap targets */
+  .muni-list label { min-height: 36px; }
+  .muni-list input, .check input { width: 18px; height: 18px; }
+  button.link { padding: 6px 4px; }
 
   /* table -> compact cards */
   .table-wrap { max-height: none; overflow: visible; border: 0; background: none; box-shadow: none; min-height: 0; flex: none; }
@@ -605,3 +633,25 @@ td.c-place .m { display: none; }
 .hist-all { font-size: .74rem; color: var(--muted); margin-top: 2px; }
 .hist-all summary { cursor: pointer; }
 .hist-all .sources small { font-weight: 500; }
+
+/* ---------- phone: listing details in a bottom sheet (app.js openSheet) ---------- */
+@media (min-width: 861px) { .map-full-btn { display: none; } }
+.sheet[hidden], .sheet-backdrop[hidden] { display: none; }
+.sheet-backdrop { position: fixed; inset: 0; z-index: 1050; background: rgba(0, 0, 0, .35); }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
+  display: flex; flex-direction: column; max-height: 88vh; max-height: 88svh;
+  background: var(--surface); color: var(--text); border-radius: 16px 16px 0 0;
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, .25); outline: none;
+  padding-bottom: env(safe-area-inset-bottom);
+  animation: sheet-in .18s ease-out;
+}
+@keyframes sheet-in { from { transform: translateY(32px); opacity: .5; } }
+.sheet-bar { position: relative; display: flex; justify-content: center; align-items: center; flex: none; padding: 8px 0 6px; }
+.sheet-bar .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--border-strong); }
+.sheet-close { position: absolute; right: 8px; top: 4px; }
+.sheet-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+.sheet .popup { width: auto; max-width: none; font-size: .9rem; }
+.sheet .popup .ph { height: 180px; }
+body.sheet-open { overflow: hidden; }
+.hist-svg { touch-action: pan-y; } /* horizontal drag scrubs the chart, vertical still scrolls */
