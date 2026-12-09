@@ -28,6 +28,9 @@ BOOL_FIELDS = ["is_furnished", "has_balcony", "has_parking", "has_elevator", "pe
 # first found the listing wins; identity fields never change).
 IMMUTABLE_FIELDS = {"portal", "portal_id", "search", "offer_type"}
 ACTIVE_STATUSES = ("ok", "partial")
+# A blocked or failed search keeps the listings of its last successful run for
+# at most this many days (counted from the search's latest attempt).
+STALE_AFTER_DAYS = 7
 
 _MIGRATIONS = {
     1: """
@@ -433,26 +436,43 @@ class Store:
         return df.drop(columns=[c for c in df.columns if c.startswith("_")])
 
     def _active_keys(self) -> set[str]:
-        """Keys found by the latest run that ran their search.
+        """Keys still on the market, per search label.
 
-        A listing missing from that run is delisted at once, also when its
-        search was blocked or failed midway. Runs that failed entirely (zero
-        listings) are ignored, so an outage does not delist everything.
+        A label's listings come from its latest run where the search completed
+        ('ok'), plus whatever later blocked / failed attempts still found. So a
+        listing missing from a complete run is delisted at once, while a blocked
+        search keeps its last complete snapshot, but only for STALE_AFTER_DAYS
+        after the label's latest attempt: a portal that stays blocked does not
+        keep stale listings forever. Runs that failed entirely (zero listings)
+        are ignored, so an outage does not delist everything.
         """
         statuses = ",".join("?" * len(ACTIVE_STATUSES))
         rows = self.conn.execute(
             f"""
-            WITH latest_per_label AS (
-                SELECT rs.search_label AS label, MAX(rs.run_id) AS run_id
+            WITH attempts AS (
+                SELECT rs.search_label AS label, rs.run_id, rs.status, rs.n, r.started_at
                 FROM run_searches rs JOIN runs r ON r.id = rs.run_id
                 WHERE r.status IN ({statuses})
-                GROUP BY rs.search_label
+            ),
+            last_attempt AS (
+                SELECT label, MAX(julianday(started_at)) AS t FROM attempts GROUP BY label
+            ),
+            fresh AS (
+                SELECT a.* FROM attempts a JOIN last_attempt la ON la.label = a.label
+                WHERE la.t - julianday(a.started_at) <= ?
+            ),
+            last_ok AS (
+                SELECT label, MAX(run_id) AS run_id FROM fresh WHERE status = 'ok' GROUP BY label
+            ),
+            counted AS (
+                SELECT f.label, f.run_id FROM fresh f LEFT JOIN last_ok lo ON lo.label = f.label
+                WHERE f.run_id = lo.run_id OR (f.n > 0 AND f.run_id > COALESCE(lo.run_id, 0))
             )
             SELECT o.listing_key FROM observations o
             JOIN listings l ON l.key = o.listing_key
-            JOIN latest_per_label lp ON lp.label = l.search AND lp.run_id = o.run_id
+            JOIN counted c ON c.label = l.search AND c.run_id = o.run_id
             """,
-            ACTIVE_STATUSES,
+            (*ACTIVE_STATUSES, STALE_AFTER_DAYS),
         ).fetchall()
         keys = {r[0] for r in rows}
         # Anything seen in the latest ok/partial run is active too (covers

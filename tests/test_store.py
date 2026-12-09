@@ -72,7 +72,7 @@ def test_active_ignores_failed_runs_and_failed_labels(store):
     store.record_search(r1, "lugano", "ok", 1)
     store.record_search(r1, "paradiso", "ok", 1)
     store.finish_run(r1, "ok", 2, [])
-    # partial run: paradiso blocked -> delisted at once (not found by the latest run)
+    # partial run: paradiso blocked -> keeps its last complete snapshot
     r2 = store.start_run()
     store.record(r2, [mk(1, 1000, "lugano")], seen_at="2026-11-02T00:00:00")
     store.record_search(r2, "lugano", "ok", 1)
@@ -84,8 +84,46 @@ def test_active_ignores_failed_runs_and_failed_labels(store):
 
     df = store.load_frame().set_index("portal_id")
     assert df.loc["1", "active"]
-    assert not df.loc["2", "active"]
+    assert df.loc["2", "active"]
+
+
+def test_active_missing_from_complete_run_is_delisted(store):
+    r1 = store.start_run()
+    store.record(r1, [mk(1, 1000, "lugano"), mk(2, 1000, "lugano")])
+    store.record_search(r1, "lugano", "ok", 2)
+    store.finish_run(r1, "ok", 2, [])
+    r2 = store.start_run()
+    store.record(r2, [mk(1, 1000, "lugano")])
+    store.record_search(r2, "lugano", "ok", 1)
+    store.finish_run(r2, "ok", 1, [])
+    df = store.load_frame().set_index("portal_id")
+    assert df.loc["1", "active"] and not df.loc["2", "active"]
     assert len(df) == 2  # delisted, not deleted
+
+
+def test_active_blocked_search_keeps_snapshot_until_stale(store):
+    def run(day, labels, found):
+        r = store.start_run(started_at=f"2026-11-{day:02d}T10:00:00+00:00")
+        if found:
+            store.record(r, found, seen_at=f"2026-11-{day:02d}T10:00:00+00:00")
+        for label, status, n in labels:
+            store.record_search(r, label, status, n, None if status == "ok" else "captcha")
+        store.finish_run(r, "ok" if all(s == "ok" for _, s, _ in labels) else "partial",
+                         len(found), [])
+
+    run(1, [("buy", "ok", 2), ("ff", "ok", 1)], [mk(1, 1000, "buy"), mk(2, 1000, "buy"), mk(9, 1, "ff")])
+    # blocked midway: page 1 found listing 3, listing 1 is on an unreached page
+    run(3, [("buy", "blocked", 1), ("ff", "ok", 1)], [mk(3, 1000, "buy"), mk(9, 1, "ff")])
+    run(8, [("buy", "blocked", 0), ("ff", "ok", 1)], [mk(9, 1, "ff")])
+    df = store.load_frame().set_index("portal_id")
+    assert df.loc[["1", "2", "3", "9"], "active"].all()
+
+    # more than STALE_AFTER_DAYS since the last complete run: snapshot dropped,
+    # the later partial finds (day 3) are still within the window
+    run(9, [("buy", "blocked", 0), ("ff", "ok", 1)], [mk(9, 1, "ff")])
+    df = store.load_frame().set_index("portal_id")
+    assert not df.loc["1", "active"] and not df.loc["2", "active"]
+    assert df.loc["3", "active"] and df.loc["9", "active"]
 
 
 def test_active_per_search_when_run_covers_a_subset(store):
