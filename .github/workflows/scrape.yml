@@ -15,7 +15,9 @@ on:
 
 jobs:
   scrape-and-build:
-    # Set repo variable RUNNER to e.g. "self-hosted" if GitHub-hosted IPs get blocked.
+    # Repo variable RUNNER: "macos-latest" runs Chrome on macOS like the machine the
+    # BROWSER_COOKIES came from (DataDome flags Chrome on Linux + Xvfb after one page);
+    # "self-hosted" for an own machine. Default: ubuntu-latest.
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     permissions:
@@ -54,8 +56,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: data/browser-profile
-          key: browser-profile-${{ inputs.offer }}-${{ github.run_id }}
-          restore-keys: browser-profile-${{ inputs.offer }}-
+          # per OS: a profile (cookies, fingerprint) from one OS would look odd on another
+          key: browser-profile-${{ runner.os }}-${{ inputs.offer }}-${{ github.run_id }}
+          restore-keys: browser-profile-${{ runner.os }}-${{ inputs.offer }}-
 
       - uses: astral-sh/setup-uv@v7
         with:
