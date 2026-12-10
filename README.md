@@ -75,7 +75,7 @@ Setup: Settings → Pages → Source: **GitHub Actions**.
 If any search fails, the run continues with the others. If zero listings are scraped, the job fails and the current site stays up. Screenshots of blocked pages are uploaded as the `debug-rent` / `debug-buy` artifact.
 
 **If DataDome blocks GitHub's IPs**, you have two options:
-- Add a `PROXY_URL` secret (`http://user:pass@host:port`, ideally a residential proxy).
+- Add a `PROXY_URL` secret (`http://user:pass@host:port`, ideally a residential proxy). Only the browser (homegate) uses it; flatfox goes direct (`FLATFOX_PROXY_URL` if it ever needs one). To keep paid traffic low the browser loads no images and blocks fonts, media and trackers (`scrape.block_resources`, `blocked_url_patterns`) without disabling its HTTP cache, the Chrome profile (cookies + cache) is kept between CI runs, and after `scrape.max_blocked_searches` blocked searches in a row a portal's remaining searches are skipped. Each run logs the browser traffic per search and in total (`browser traffic X MB`).
 - Set the repo variable `RUNNER=self-hosted` and register a self-hosted runner (any machine with Chrome).
 
 ## Adding a portal

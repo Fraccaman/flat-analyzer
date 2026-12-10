@@ -48,8 +48,13 @@ def run_scrape(config: Config, open_browser: Optional[Callable] = None) -> dict:
 
     `open_browser` is injectable for tests (defaults to flatprice.browser.open_browser).
     The browser is only opened if a search's portal has `needs_browser = True`.
-    Returns {run_id, status, n_listings, searches: [{label, portal, status, n, error}]}.
+    Returns {run_id, status, n_listings, traffic_mb, searches: [{label, portal, status, n, error, mb}]}.
     status: "ok" (all searches ok), "partial" (some failed), "failed" (zero listings).
+
+    After `scrape.max_blocked_searches` blocked searches in a row on one portal,
+    its remaining searches are skipped and recorded as blocked (they would be
+    blocked too, each retry costing paid proxy traffic). `mb` / `traffic_mb`:
+    browser traffic (flatprice.browser.NetMeter); None for HTTP-only portals.
     """
     if open_browser is None:
         from flatprice.browser import open_browser
@@ -63,16 +68,30 @@ def run_scrape(config: Config, open_browser: Optional[Callable] = None) -> dict:
     total = 0
     status = "failed"
     health: dict = {}
+    blocked_streak: dict[str, int] = {}  # portal -> blocked searches in a row
+    max_blocked = config.scrape.max_blocked_searches
     try:
         with ExitStack() as stack:
             browser = _LazyBrowser(open_browser, config.scrape, stack)
             for spec in config.searches:
                 entry = {"label": spec.label, "portal": spec.portal,
-                         "status": "ok", "n": 0, "error": None}
+                         "status": "ok", "n": 0, "error": None, "mb": None}
+                streak = blocked_streak.get(spec.portal, 0)
+                if max_blocked and streak >= max_blocked:
+                    entry.update(status="blocked",
+                                 error=f"skipped: {spec.portal} blocked the previous {streak} searches of this run")
+                    _log(f"{spec.label}: {entry['error']}")
+                    errors.append({"search": spec.label, "error": entry["error"]})
+                    store.record_search(run_id, spec.label, entry["status"], 0, entry["error"])
+                    searches.append(entry)
+                    continue
                 batch: list[Listing] = []
+                page = None
+                net_before = 0
                 try:
                     portal = get_portal(spec.portal)
                     page = browser.page() if getattr(portal, "needs_browser", True) else None
+                    net_before = _net_bytes(page)
                     for listing in portal.scrape(page, spec, config.scrape):
                         if listing.key in seen:
                             continue  # first search label wins
@@ -92,12 +111,18 @@ def run_scrape(config: Config, open_browser: Optional[Callable] = None) -> dict:
                     store.record(run_id, batch, update_listings=False, quality_config=config.quality)
                     recorded.extend(batch)
                 entry["n"] = len(batch)
+                if page is not None and hasattr(page, "flatprice_net"):
+                    entry["mb"] = round((_net_bytes(page) - net_before) / 1e6, 2)
+                if entry["status"] == "blocked":
+                    blocked_streak[spec.portal] = streak + 1
+                elif entry["status"] == "ok":
+                    blocked_streak[spec.portal] = 0
                 total += len(batch)
                 if entry["error"]:
                     _log(f"{spec.label}: {entry['status']} after {len(batch)} listings: {entry['error']}")
                     errors.append({"search": spec.label, "error": entry["error"]})
                 else:
-                    _log(f"{spec.label}: {len(batch)} listings")
+                    _log(f"{spec.label}: {len(batch)} listings" + (f", {entry['mb']} MB" if entry["mb"] is not None else ""))
                 store.record_search(run_id, spec.label, entry["status"], entry["n"], entry["error"])
                 searches.append(entry)
 
@@ -114,9 +139,16 @@ def run_scrape(config: Config, open_browser: Optional[Callable] = None) -> dict:
         finally:
             store.close()
 
-    _log(f"run {run_id}: {status}, {total} listings")
-    return {"run_id": run_id, "status": status, "n_listings": total, "searches": searches,
-            "quality": health}
+    metered = [e["mb"] for e in searches if e.get("mb") is not None]
+    traffic = round(sum(metered), 2) if metered else None
+    _log(f"run {run_id}: {status}, {total} listings" + (f", browser traffic {traffic} MB" if traffic is not None else ""))
+    return {"run_id": run_id, "status": status, "n_listings": total, "traffic_mb": traffic,
+            "searches": searches, "quality": health}
+
+
+def _net_bytes(page) -> int:
+    meter = getattr(page, "flatprice_net", None)
+    return meter.bytes if meter is not None else 0
 
 
 def _quality_step(store: Store, run_id: int, recorded: list[Listing], config: Config) -> dict:

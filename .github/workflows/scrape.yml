@@ -46,6 +46,17 @@ jobs:
           mkdir -p data
           if [ -f data-branch/flatprice.db ]; then cp data-branch/flatprice.db data/flatprice.db; fi
 
+      # Chrome profile between runs: DataDome cookies (a returning visitor) and the
+      # HTTP cache, so the anti-bot script is not downloaded again through the paid
+      # proxy every run. Chrome's disk cache is capped (scrape.disk_cache_mb).
+      - name: Restore browser profile
+        if: ${{ !inputs.skip_scrape }}
+        uses: actions/cache@v4
+        with:
+          path: data/browser-profile
+          key: browser-profile-${{ inputs.offer }}-${{ github.run_id }}
+          restore-keys: browser-profile-${{ inputs.offer }}-
+
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true

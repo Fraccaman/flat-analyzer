@@ -275,7 +275,9 @@ def pins_in_polygon(pins: Iterable[dict], geom) -> list[dict]:
 # --------------------------------------------------------------------------- #
 
 def _proxy_url() -> Optional[str]:
-    url = os.environ.get("PROXY_URL")
+    """Proxy for the flatfox API: FLATFOX_PROXY_URL only. Flatfox works without one,
+    so the (paid, per-GB) PROXY_URL of the browser is not used here."""
+    url = os.environ.get("FLATFOX_PROXY_URL")
     if not url:
         return None
     return url if "://" in url else "http://" + url

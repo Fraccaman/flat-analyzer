@@ -20,8 +20,55 @@ from flatprice.config import ScrapeConfig
 
 DEBUG_DIR = Path("data/debug")
 LAUNCH_ARGS = ["--disable-blink-features=AutomationControlled"]
+# Bandwidth (ScrapeConfig.block_resources): no images. A Chrome setting rather
+# than request interception, which would turn off the HTTP cache.
+NO_IMAGES_ARG = "--blink-settings=imagesEnabled=false"
 CONTEXT_KWARGS = {"locale": "it-CH", "timezone_id": "Europe/Zurich",
                   "viewport": {"width": 1366, "height": 900}}
+
+
+class NetMeter:
+    """Traffic of the browser's page loads: request + response, headers + body as sent
+    on the wire (compressed). A proxy bills about this plus TLS overhead."""
+
+    def __init__(self) -> None:
+        self.bytes = 0
+        self.requests = 0
+
+    def on_finished(self, request) -> None:
+        try:
+            s = request.sizes()
+        except Exception:  # noqa: BLE001 - never break a scrape for a statistic
+            return
+        self.bytes += sum(max(0, int(s.get(k) or 0)) for k in
+                          ("requestHeadersSize", "requestBodySize", "responseHeadersSize", "responseBodySize"))
+        self.requests += 1
+
+
+def launch_args(cfg: ScrapeConfig) -> list[str]:
+    args = list(LAUNCH_ARGS)
+    if cfg.block_resources:
+        args.append(NO_IMAGES_ARG)
+    if cfg.disk_cache_mb:
+        args.append(f"--disk-cache-size={int(cfg.disk_cache_mb) * 1024 * 1024}")
+    return args
+
+
+def save_bandwidth(page, cfg: ScrapeConfig) -> NetMeter:
+    """Block `cfg.blocked_url_patterns` (CDP Network.setBlockedURLs keeps the HTTP
+    cache, unlike Playwright's page.route) and meter the page's traffic.
+    The meter is also stored as ``page.flatprice_net``."""
+    meter = NetMeter()
+    page.on("requestfinished", meter.on_finished)
+    if cfg.block_resources and cfg.blocked_url_patterns:
+        try:
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Network.enable")
+            cdp.send("Network.setBlockedURLs", {"urls": list(cfg.blocked_url_patterns)})
+        except Exception as exc:  # noqa: BLE001 - e.g. not Chromium: just no URL blocking
+            print(f"[browser] URL blocking unavailable ({type(exc).__name__}: {exc})", file=sys.stderr)
+    page.flatprice_net = meter
+    return meter
 
 
 def parse_proxy(url: Optional[str]) -> Optional[dict]:
@@ -51,7 +98,7 @@ def open_browser(cfg: ScrapeConfig) -> Iterator["object"]:
 
     proxy = parse_proxy(os.environ.get("PROXY_URL"))
     with sync_playwright() as p:
-        launch_kwargs: dict = {"headless": cfg.headless, "args": LAUNCH_ARGS}
+        launch_kwargs: dict = {"headless": cfg.headless, "args": launch_args(cfg)}
         if proxy:
             launch_kwargs["proxy"] = proxy
         if cfg.profile_dir:
@@ -66,6 +113,7 @@ def open_browser(cfg: ScrapeConfig) -> Iterator["object"]:
                 context = p.chromium.launch_persistent_context(**ctx_kwargs)
             try:
                 page = context.pages[0] if context.pages else context.new_page()
+                save_bandwidth(page, cfg)
                 yield page
             finally:
                 context.close()
@@ -78,6 +126,7 @@ def open_browser(cfg: ScrapeConfig) -> Iterator["object"]:
         try:
             context = browser.new_context(**CONTEXT_KWARGS)
             page = context.new_page()
+            save_bandwidth(page, cfg)
             yield page
         finally:
             browser.close()

@@ -23,6 +23,26 @@ class ScrapeConfig(BaseModel):
     # runs, so each run is not a brand-new, never-seen browser. Empty = throwaway.
     profile_dir: str = "data/browser-profile"
     max_pages_per_search: int = 50
+    # Bandwidth (PROXY_URL is paid per GB). The result data is in the page's HTML
+    # (__INITIAL_STATE__), so the browser does not load images and requests
+    # matching `blocked_url_patterns` (fonts, media, trackers). Done without
+    # request interception, which would disable the HTTP cache (flatprice.browser).
+    block_resources: bool = True
+    blocked_url_patterns: list[str] = Field(default_factory=lambda: [
+        "*.woff", "*.woff2", "*.ttf", "*.otf", "*.mp4", "*.webm", "*.m3u8",
+        "*googletagmanager.com*", "*google-analytics.com*", "*doubleclick.net*", "*googlesyndication.com*",
+        "*facebook.net*", "*facebook.com/tr*", "*hotjar.com*", "*cloudflareinsights.com*", "*bing.com*",
+        "*tiktok.com*", "*linkedin.com*", "*criteo.*", "*taboola.com*", "*outbrain.com*",
+        # measured on homegate (Dec 2026): error reporting, cookie banner, ads
+        "*sentry.io*", "*cookielaw.org*", "*onetrust.com*", "*relevant-digital.com*", "*alloy.ch*",
+        "*adnxs.com*", "*adsrvr.org*", "*amazon-adsystem.com*",
+    ])
+    # Chrome's disk cache cap: the profile (cache included) is kept between CI runs.
+    disk_cache_mb: int = 100
+    # After this many blocked searches in a row on one portal, skip its remaining
+    # searches in the run (they would be blocked too, each retry costing traffic).
+    # They count as blocked, so their last complete snapshot is kept. 0 = never skip.
+    max_blocked_searches: int = 2
 
 
 class TaxProfileConfig(BaseModel):

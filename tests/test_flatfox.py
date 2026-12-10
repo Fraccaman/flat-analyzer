@@ -308,7 +308,8 @@ def test_http_gives_up(monkeypatch, tmp_path):
 def test_proxy_env(monkeypatch):
     from flatprice.portals.flatfox import _proxy_url
 
-    monkeypatch.delenv("PROXY_URL", raising=False)
+    monkeypatch.delenv("FLATFOX_PROXY_URL", raising=False)
+    monkeypatch.setenv("PROXY_URL", "user:pw@paid:8080")  # the browser's proxy is not used
     assert _proxy_url() is None
-    monkeypatch.setenv("PROXY_URL", "user:pw@host:8080")
+    monkeypatch.setenv("FLATFOX_PROXY_URL", "user:pw@host:8080")
     assert _proxy_url() == "http://user:pw@host:8080"

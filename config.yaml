@@ -107,6 +107,12 @@ scrape:
   profile_dir: data/browser-profile  # persistent cookies; "" = fresh profile each run
   headless: false             # DataDome blocks headless Chrome
   max_pages_per_search: 50
+  # Bandwidth: PROXY_URL (homegate's browser) is paid per GB; flatfox never uses it
+  # (FLATFOX_PROXY_URL if ever needed). The listings are in the page's HTML, so
+  # no images and no fonts / media / trackers (blocked_url_patterns, see config.py).
+  block_resources: true
+  disk_cache_mb: 100          # Chrome cache cap; the profile is kept between CI runs
+  max_blocked_searches: 2     # skip a portal's other searches after 2 blocked in a row; 0 = never
 
 # Default tax profile used for precomputed scores. The website lets each
 # viewer override it client-side.
