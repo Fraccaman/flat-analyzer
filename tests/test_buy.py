@@ -157,3 +157,7 @@ def test_build_site_buy_data_file(tmp_path):
     assert data["offer_type"] == "buy" and data["modes"] == ["rent", "buy"]
     assert data["defaults"]["weights"] == Config().scoring_buy.weights
     assert data["listings"][0]["gross_yield_pct"] == 4.2
+
+
+def test_homegate_buy_price_on_request_is_skipped():
+    assert not homegate.accepts(_homegate_item(buy={"area": "ALL", "price": 0, "interval": "ONETIME"}), "buy")

@@ -72,8 +72,13 @@ def _num(v: Any) -> Optional[float]:
 
 
 def _price(o: dict) -> Optional[float]:
-    g = _num(o.get("price"))
-    return g if g is not None else _num(o.get("price_net"))
+    """Gross price, else net; None when unknown. A price <= 0 is unknown too (e.g.
+    "price on request" stored as 0): it must not enter ratios."""
+    for k in ("price", "price_net"):
+        v = _num(o.get(k))
+        if v is not None and v > 0:
+            return v
+    return None
 
 
 def _split(flag: Optional[str]) -> set[str]:

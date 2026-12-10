@@ -3,7 +3,7 @@ __pycache__/
 dist/
 data/flatprice.db
 data/debug/
-data/browser-profile/
+data/browser-profile*/
 .DS_Store
 *.pyc
 old

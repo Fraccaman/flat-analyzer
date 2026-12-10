@@ -323,3 +323,29 @@ def test_poisoned_run_keeps_observations_but_not_listing_fields(tmp_path, monkey
 
     monkeypatch.setattr("flatprice.scrape.run_scrape", lambda c: second)
     assert cli.cmd_scrape(cfg, type("A", (), {"portal": None, "search": None})()) == 2
+
+
+def test_zero_previous_price_is_unknown_not_a_crash():
+    """Homegate stores "price on request" sales as 0; a later real price must not divide by it."""
+    from flatprice import quality
+
+    cfg = quality.config_or_default(None)
+    history = [{"price": 0.0, "price_net": None, "rooms": 3.5, "flag": None}]
+    assert quality.record_flag(history, {"price": 850000.0, "price_net": None, "rooms": 3.5}, cfg) is None
+    assert quality.record_flag([{"price": 850000.0, "price_net": None, "rooms": 3.5, "flag": None}],
+                               {"price": 0.0, "price_net": None, "rooms": 3.5}, cfg) is None
+
+
+def test_quality_failure_does_not_lose_the_scrape(store, monkeypatch, capsys):
+    from flatprice import quality
+
+    def boom(*a, **k):
+        raise RuntimeError("rule bug")
+
+    r1 = store.start_run()
+    store.record(r1, [hg(1, 1000)])
+    monkeypatch.setattr(quality, "record_flag", boom)
+    r2 = store.start_run()
+    assert store.record(r2, [hg(1, 1100)]) == 1
+    assert store.conn.execute("SELECT COUNT(*) FROM observations WHERE run_id = ?", (r2,)).fetchone()[0] == 1
+    assert "data-quality check failed" in capsys.readouterr().err

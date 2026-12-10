@@ -166,7 +166,8 @@ def is_buy_listing(item: dict) -> bool:
     if listing.get("offerType") not in (None, "BUY"):
         return False
     buy = (listing.get("prices") or {}).get("buy") or {}
-    return _num(buy.get("price")) is not None
+    price = _num(buy.get("price"))
+    return price is not None and price > 0  # 0 = price on request
 
 
 def accepts(item: dict, offer_type: str = "rent") -> bool:

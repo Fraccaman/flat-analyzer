@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import sqlite3
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Optional
@@ -299,7 +300,11 @@ class Store:
                         "WHERE listing_key = ? AND run_id <> ? ORDER BY seen_at, run_id",
                         (l.key, run_id),
                     ).fetchall()
-                    flag = quality.record_flag([dict(r) for r in history], quality.snapshot(l), cfg)
+                    try:
+                        flag = quality.record_flag([dict(r) for r in history], quality.snapshot(l), cfg)
+                    except Exception as exc:  # noqa: BLE001 - a quality-rule bug must not lose the scrape
+                        print(f"[store] data-quality check failed for {l.key} ({type(exc).__name__}: {exc}); "
+                              "recorded unflagged", file=sys.stderr)
                 values = [l.key, *(_to_db(f, getattr(l, f)) for f in LISTING_FIELDS), seen, seen]
                 self.conn.execute(upsert if update_listings and flag is None else insert, values)
                 self.conn.execute(obs, (run_id, l.key, seen, l.price, l.price_net, l.rooms,
