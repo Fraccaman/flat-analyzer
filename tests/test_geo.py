@@ -80,3 +80,32 @@ def test_assign_area():
     assert df["dist_center_km"].iloc[0] < 0.5
     assert pd.isna(df["dist_center_km"].iloc[4])
     assert (df["dist_lake_km"].iloc[:3] < 3).all()
+
+
+def test_former_comuni_resolve():
+    from flatprice import geo
+
+    aliases = geo.place_aliases()  # raises KeyError on an unknown municipality
+    assert aliases["maroggia"] == geo.municipality_shape("val-mara")[0]
+    assert aliases["quartino"] == geo.municipality_shape("gambarogno")[0]
+    assert aliases["viganello"] == geo.LUGANO_BFS  # LOCALITY_ALIASES still there
+
+
+def test_mentioned_municipalities():
+    from flatprice import geo
+
+    m = geo.mentioned_municipalities
+    assert m("3,5 a Quartino con giardino") == {geo.municipality_shape("gambarogno")[0]}
+    assert m("Bre sopra Lugano") == {geo.LUGANO_BFS}
+    assert m("un angolo di paradiso") == set()
+    assert m("un angolo di paradiso", ambiguous=True) == {geo.municipality_shape("paradiso")[0]}
+    assert m("") == set()
+
+
+def test_assign_municipality_former_comune():
+    import pandas as pd
+
+    from flatprice import geo
+
+    df = pd.DataFrame({"latitude": [None], "longitude": [None], "locality": ["Maroggia"]})
+    assert geo.assign_municipality(df)["municipality"].tolist() == ["Val Mara"]

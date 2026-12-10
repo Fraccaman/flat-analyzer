@@ -48,6 +48,28 @@ searches:
     portal: flatfox
     locations: [porza]
 
+  # tutti.ch (plain HTTP GraphQL, no browser). Mostly private landlords. The whole
+  # canton is fetched once per run and offer type; each search keeps the ads inside
+  # its municipality polygons (flatprice/portals/tutti.py).
+  - label: tutti-lugano
+    portal: tutti
+    locations: [lugano]
+  - label: tutti-paradiso
+    portal: tutti
+    locations: [paradiso]
+  - label: tutti-massagno
+    portal: tutti
+    locations: [massagno]
+  - label: tutti-sorengo
+    portal: tutti
+    locations: [sorengo]
+  - label: tutti-bioggio
+    portal: tutti
+    locations: [bioggio]
+  - label: tutti-porza
+    portal: tutti
+    locations: [porza]
+
   # Flats for sale (`offer_type: buy`): analysed and published separately from the
   # rentals (dist/data_buy.json, index.html?mode=buy). Labels must be unique.
   - label: buy-lugano
@@ -98,12 +120,36 @@ searches:
     portal: flatfox
     offer_type: buy
     locations: [porza]
+  - label: tutti-buy-lugano
+    portal: tutti
+    offer_type: buy
+    locations: [lugano]
+  - label: tutti-buy-paradiso
+    portal: tutti
+    offer_type: buy
+    locations: [paradiso]
+  - label: tutti-buy-massagno
+    portal: tutti
+    offer_type: buy
+    locations: [massagno]
+  - label: tutti-buy-sorengo
+    portal: tutti
+    offer_type: buy
+    locations: [sorengo]
+  - label: tutti-buy-bioggio
+    portal: tutti
+    offer_type: buy
+    locations: [bioggio]
+  - label: tutti-buy-porza
+    portal: tutti
+    offer_type: buy
+    locations: [porza]
 
 scrape:
   delay_seconds: [3.0, 7.0]   # random sleep between page loads
   long_pause_chance: 0.15     # sometimes linger longer, like a person reading
   long_pause_seconds: [8.0, 25.0]
-  api_delay_seconds: [1.0, 2.5]  # flatfox JSON API pacing
+  api_delay_seconds: [1.0, 2.5]  # flatfox / tutti API pacing
   profile_dir: data/browser-profile  # persistent cookies; "" = fresh profile each run
   headless: false             # DataDome blocks headless Chrome
   max_pages_per_search: 50

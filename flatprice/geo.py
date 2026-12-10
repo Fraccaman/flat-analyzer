@@ -66,6 +66,43 @@ LOCALITY_ALIASES = {
     "morbio superiore": 5269, "sagno": 5269, "pedrinate": 5250, "seseglio": 5250,
 }
 
+# Former comuni and villages of merged municipalities, by current municipality
+# name: what ads and portals still call the place (Maroggia is in Val Mara since
+# 2022, Quartino in Gambarogno). Names that are also common words ("colla",
+# "torre", "russo") are left out. Merged with LOCALITY_ALIASES by place_aliases().
+FORMER_COMUNI = {
+    "Lugano": ["bre", "aldesago", "ruvigliana", "pambio", "noranco", "bogno", "certara", "cimadera",
+               "scareglia", "insone"],
+    "Val Mara": ["maroggia", "melano", "rovio"],
+    "Gambarogno": ["quartino", "contone", "san nazzaro", "gerra gambarogno", "caviano",
+                   "sant abbondio", "indemini", "piazzogna"],
+    "Capriasca": ["sala capriasca", "vaglio", "cagiallo", "lopagno", "bidogno", "corticiasca", "odogno"],
+    "Collina d'Oro": ["carabietta"],
+    "Terre di Pedemonte": ["tegna", "verscio", "cavigliano"],
+    "Centovalli": ["intragna", "palagnedra", "borgnone", "camedo"],
+    "Onsernone": ["comologno", "mosogno", "vergeletto"],
+    "Breggia": ["caneggio", "bruzella", "cabbio", "muggio"],
+    "Riviera": ["osogna", "cresciano", "iragna", "lodrino"],
+    "Faido": ["chiggiogna", "rossura", "calpiogna", "mairengo", "anzonico", "cavagnago", "sobrio",
+              "chironico"],
+    "Avegno Gordevio": ["avegno", "gordevio"],
+    "Maggia": ["aurigeno", "coglio", "giumaglio", "lodano", "moghegno", "someo"],
+    "Lavizzara": ["peccia", "broglio", "brontallo", "fusio", "menzonio", "sornico"],
+    "Cevio": ["bignasco", "cavergno"],
+    "Alto Malcantone": ["arosio", "fescoggia", "mugena", "vezio", "breno"],
+    "Bioggio": ["bosco luganese", "cimo"],
+    "Castel San Pietro": ["campora", "casima"],
+    "Bellinzona": ["carasso", "daro", "artore", "ravecchia"],
+    "Verzasca": ["sonogno", "frasco", "brione verzasca", "gerra verzasca", "corippo", "vogorno"],
+    "Blenio": ["olivone", "aquila", "campo blenio", "ghirone"],
+    "Acquarossa": ["dongio", "leontica", "prugiasco", "lottigna", "corzoneso"],
+    "Serravalle": ["malvaglia", "semione", "ludiano"],
+    "Cugnasco-Gerra": ["cugnasco"],
+    "Arbedo-Castione": ["arbedo", "castione"],
+    "Mezzovico-Vira": ["mezzovico"],
+    "Brusino Arsizio": ["brusino"],
+}
+
 
 # --------------------------------------------------------------------------- distance
 
@@ -123,7 +160,23 @@ def _index(path: str):
     return STRtree(geoms), geoms, bfs, names, by_name, dict(zip(bfs.tolist(), names.tolist())), lake_union
 
 
-def _locality_bfs(locality, by_name: dict) -> int | None:
+@lru_cache(maxsize=4)
+def place_aliases(path: str | Path = DEFAULT_GEOJSON) -> dict[str, int]:
+    """{normalised quarter / former comune name: bfs}: LOCALITY_ALIASES plus
+    FORMER_COMUNI (LOCALITY_ALIASES wins). Raises KeyError for a FORMER_COMUNI
+    key that is not a municipality."""
+    by_name = _index(str(path))[4]
+    out: dict[str, int] = {}
+    for current, olds in FORMER_COMUNI.items():
+        b = by_name.get(_norm(current))
+        if b is None:
+            raise KeyError(f"FORMER_COMUNI: unknown municipality {current!r}")
+        out.update({_norm(o): b for o in olds})
+    out.update(LOCALITY_ALIASES)
+    return out
+
+
+def _locality_bfs(locality, by_name: dict, aliases: dict = LOCALITY_ALIASES) -> int | None:
     if locality is None or (isinstance(locality, float) and math.isnan(locality)):
         return None
     n = _norm(locality)
@@ -132,11 +185,42 @@ def _locality_bfs(locality, by_name: dict) -> int | None:
     for cand in (n, n.removeprefix("lugano ").strip(), n.split(" ")[0]):
         if cand in by_name:
             return by_name[cand]
-        if cand in LOCALITY_ALIASES:
-            return LOCALITY_ALIASES[cand]
-    if n in LOCALITY_ALIASES:
-        return LOCALITY_ALIASES[n]
-    return None
+        if cand in aliases:
+            return aliases[cand]
+    return aliases.get(n)
+
+
+# Municipality names that are also common words in ad titles ("campo da tennis",
+# "un angolo di paradiso"): never taken as a mention by mentioned_municipalities.
+AMBIGUOUS_PLACE_WORDS = {"campo", "paradiso", "riviera", "quinto", "prato", "agra", "sessa", "monte",
+                         "aquila", "cimo", "daro"}
+
+
+@lru_cache(maxsize=4)
+def _place_names(path: str) -> tuple[dict, int]:
+    """{normalised name or alias: bfs} and the longest name in words."""
+    by_name = _index(path)[4]
+    names = {**by_name, **place_aliases(path)}
+    return names, max(len(n.split()) for n in names)
+
+
+def mentioned_municipalities(text: str, path: str | Path = DEFAULT_GEOJSON,
+                             ambiguous: bool = False) -> set[int]:
+    """BFS numbers of the Ticino municipalities (or quarters / former comuni, see
+    place_aliases) named in `text`, as whole words, case/accent-insensitive.
+    Names that are also common words (AMBIGUOUS_PLACE_WORDS) count only with
+    `ambiguous=True`."""
+    names, longest = _place_names(str(path))
+    words = _norm(text or "").split()
+    out: set[int] = set()
+    for i in range(len(words)):
+        for n in range(1, longest + 1):
+            if i + n > len(words):
+                break
+            cand = " ".join(words[i:i + n])
+            if cand in names and (ambiguous or cand not in AMBIGUOUS_PLACE_WORDS):
+                out.add(names[cand])
+    return out
 
 
 def municipality_shape(name: str, path: str | Path = DEFAULT_GEOJSON):
@@ -186,8 +270,9 @@ def assign_municipality(df: pd.DataFrame, path: str | Path = DEFAULT_GEOJSON) ->
 
     if "locality" in out.columns:
         loc = out["locality"].to_numpy(dtype=object)
+        aliases = place_aliases(str(path))
         for i in np.flatnonzero(res < 0):
-            b = _locality_bfs(loc[i], by_name)
+            b = _locality_bfs(loc[i], by_name, aliases)
             if b is not None:
                 res[i] = b
 

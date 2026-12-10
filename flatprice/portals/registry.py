@@ -7,10 +7,12 @@ from typing import Callable
 from flatprice.portals.base import Portal
 from flatprice.portals.flatfox import Flatfox
 from flatprice.portals.homegate import Homegate
+from flatprice.portals.tutti import Tutti
 
 PORTALS: dict[str, Callable[[], Portal]] = {
     "homegate": Homegate,
     "flatfox": Flatfox,
+    "tutti": Tutti,
 }
 
 

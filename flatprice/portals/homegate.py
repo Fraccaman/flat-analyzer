@@ -18,7 +18,6 @@ stored in `Listing.price` (see flatprice.models).
 
 from __future__ import annotations
 
-import re
 import sys
 import time
 from typing import Iterator, Optional
@@ -27,6 +26,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse, urlunparse
 from flatprice.browser import human_pause
 from flatprice.config import ScrapeConfig
 from flatprice.models import Listing, SearchSpec
+from flatprice.portals.adtext import FURNISHED_RE
 from flatprice.portals.base import BlockedError, ScrapeError
 
 BASE = "https://www.homegate.ch"
@@ -45,7 +45,6 @@ FILTER_PARAMS = {
     "size_max": "al",
 }
 
-FURNISHED_RE = re.compile(r"arredat|ammobiliat|furnish|möbliert|moebliert|meubl", re.I)
 
 # Rent interval -> factor to convert to CHF/month.
 INTERVAL_TO_MONTHLY = {

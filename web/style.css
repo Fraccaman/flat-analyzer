@@ -327,6 +327,7 @@ body:not(.buy) .buy-only, body.buy .rent-only { display: none; }
 a.src:hover { border-color: var(--accent); color: var(--accent); }
 .src.src-homegate { color: var(--accent); }
 .src.src-flatfox { color: var(--good-fg); }
+.src.src-tutti { color: var(--fair-fg); }
 .src.cheap { background: var(--great-bg); border-color: color-mix(in srgb, var(--great) 40%, transparent); color: var(--great-fg); }
 td.c-ad a.src { font-size: .7rem; }
 td.c-ad a.src:hover { text-decoration: none; }

@@ -243,7 +243,7 @@ def test_scrape_end_to_end_offline(items, monkeypatch):
 def test_regions_and_errors():
     p = Flatfox()
     assert p.needs_browser is False
-    assert [n for n, _ in p.regions(SearchSpec(label="x", locations=["lugano", "Collina-d'Oro"]))] == ["Lugano", "Collina d'Oro"]
+    assert [n for _, n, _ in p.regions(SearchSpec(label="x", locations=["lugano", "Collina-d'Oro"]))] == ["Lugano", "Collina d'Oro"]
     with pytest.raises(ScrapeError):
         p.regions(SearchSpec(label="x", locations=["atlantis"]))
     with pytest.raises(ScrapeError):
@@ -270,13 +270,13 @@ class _Resp:
 
 
 def _client(monkeypatch, responses, tmp_path):
-    import flatprice.portals.flatfox as ff
+    from flatprice.portals import http
 
-    monkeypatch.setattr(ff, "DEBUG_DIR", tmp_path)
-    monkeypatch.setattr(ff.time, "sleep", lambda s: None)
+    monkeypatch.setattr(http.time, "sleep", lambda s: None)
     c = HttpClient(delay=(0, 0), backoff_s=0)
+    c.debug_dir = tmp_path
     seq = iter(responses)
-    monkeypatch.setattr(c.client, "get", lambda path, params=None: next(seq))
+    monkeypatch.setattr(c.client, "request", lambda method, path, params=None: next(seq))
     return c
 
 
@@ -287,13 +287,11 @@ def test_http_retries_then_succeeds(monkeypatch, tmp_path):
 
 
 def test_http_blocked_saves_body(monkeypatch, tmp_path):
-    import flatprice.portals.flatfox as ff
-
-    monkeypatch.setattr(ff, "save_debug_body", lambda body, name, directory=tmp_path: (tmp_path / "b.html").write_text(body))
     c = _client(monkeypatch, [_Resp(200, "<html>captcha-delivery datadome</html>", "text/html")], tmp_path)
     with pytest.raises(BlockedError):
         c.get_json("/api/v1/pin/", {})
-    assert "datadome" in (tmp_path / "b.html").read_text()
+    saved = list(tmp_path.glob("*flatfox-blocked.html"))
+    assert len(saved) == 1 and "datadome" in saved[0].read_text()
     c = _client(monkeypatch, [_Resp(403, "nope", "text/plain")], tmp_path)
     with pytest.raises(BlockedError):
         c.get_json("/api/v1/pin/", {})

@@ -150,13 +150,16 @@ def listing_kind(df: pd.DataFrame) -> pd.Series:
     "encumbered" (sale of bare ownership / usufruct / auction) or "regular".
 
     The rental kinds apply to rentals only, "encumbered" to sales only (rows
-    without ``offer_type`` count as rentals)."""
+    without ``offer_type`` count as rentals). Besides the title, a "TAKEOVER"
+    category marks a takeover (set by adapters that read it from the ad text, e.g. tutti)."""
     t = _title(df)
+    cats = df["categories"] if "categories" in df.columns else pd.Series([[]] * len(df), index=df.index)
+    takeover_cat = cats.map(lambda c: "TAKEOVER" in c if isinstance(c, (list, tuple, set)) else False).astype(bool)
     sale = (df["offer_type"].fillna("rent") == "buy") if "offer_type" in df.columns \
         else pd.Series(False, index=df.index)
     kind = pd.Series("regular", index=df.index, dtype=object)
     kind[~sale & t.str.contains(SHORT_TERM_RE, regex=True)] = "short_term"
-    kind[~sale & t.str.contains(TAKEOVER_RE, regex=True)] = "takeover"
+    kind[~sale & (t.str.contains(TAKEOVER_RE, regex=True) | takeover_cat)] = "takeover"
     kind[sale & t.str.contains(ENCUMBERED_RE, regex=True)] = "encumbered"
     return kind
 

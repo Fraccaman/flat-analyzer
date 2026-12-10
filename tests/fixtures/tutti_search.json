@@ -1,0 +1,672 @@
+{
+ "rent": [
+  {
+   "listingID": "65837896",
+   "timestamp": "2026-10-12T08:11:37+02:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "Via Gaggiolo 48a",
+   "coordinates": {
+    "latitude": 45.8427589,
+    "longitude": 8.9159274
+   },
+   "formattedPrice": "1 200.- al mese",
+   "seoInformation": {
+    "numericPrice": 1200,
+    "itSlug": "ticino/immobili/appartamenti/cercasi-custode-a-tempo-parziale"
+   },
+   "localization": {
+    "title": "CERCASI CUSTODE A TEMPO PARZIALE",
+    "body": "Stabio: affittasi in zona tranquilla appartamento 4 1/2 locali composto da: cucina abitabile con terrazzo, 3 camere da letto, soggiorno con balcone, doppi servizi, posti auto esterni e box disponibili. Fr. 1'200.00 + 200.00 acconto spese\nPer il nostro stabile di 10 appartamenti cerchiamo responsabili a cui affidare la pulizia dell'immobile e della parte esterna, il controllo della parte impiantistica, le relazioni con gli inquilini e la custodia in generale. È obbligatorio abitare sul posto: stipendio mensile Fr. 450.00. Verranno presi in considerazione candidati domiciliati o con permesso B/C."
+   },
+   "postcodeInformation": {
+    "postcode": "6855",
+    "locationName": "Stabio",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "4.5"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "100"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    },
+    {
+     "listingPropertyID": "synthetic_address",
+     "text": "Via Gaggiolo 48a"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/0734440950.jpg"
+    }
+   }
+  },
+  {
+   "listingID": "78071914",
+   "timestamp": "2026-10-11T12:16:53+02:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "Via del Battistone 4",
+   "coordinates": {
+    "latitude": 46.2292054,
+    "longitude": 9.0597453
+   },
+   "formattedPrice": "1 530.- al mese",
+   "seoInformation": {
+    "numericPrice": 1530,
+    "itSlug": "ticino/immobili/appartamenti/affitto-3-5-locali-al-piano-terra"
+   },
+   "localization": {
+    "title": "AFFITTO - 3.5 locali al piano terra ",
+    "body": "A Lumino, in palazzina di recente costruzione, affittiamo 3.5 locali mai utilizzato\n\nCucina con piano a induzione, ampio bagno con doccia e doppia camera da letto con uscita sul balcone.\n\nAffitto 1'370.-\nSpese 160.-\n--------------------------\nTotale 1'530.-\n\nEvv. posteggio a CHF 80.- mensili"
+   },
+   "postcodeInformation": {
+    "postcode": "6533",
+    "locationName": "Lumino",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "3"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "50"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    },
+    {
+     "listingPropertyID": "synthetic_address",
+     "text": "Via del Battistone 4"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/0819426000.jpg"
+    }
+   }
+  },
+  {
+   "listingID": "83489849",
+   "timestamp": "2026-10-12T16:12:47+02:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "",
+   "coordinates": {
+    "latitude": 45.9717158,
+    "longitude": 8.8801499
+   },
+   "formattedPrice": "1 850.- al mese",
+   "seoInformation": {
+    "numericPrice": 1850,
+    "itSlug": null
+   },
+   "localization": {
+    "title": "Cerco subentrante splendido 3.5 da 100m2",
+    "body": "Cerco subentrante per uno splendido appartamento al 1 piano da 100m2 a Caslano composto da:\n- Salotto con camino\n- 2 stanze\n- 2 bagni\n- 1 locale lavanderia privata con colonna lavasciuga\n- 2 posteggi coperti\n- Balcone \n\nL' appartamento si situa a 5 minuti a piedi dalle scuole elementari, dalla coop, dal lago e 10 dalla stazione FLP.\n\nGli animali sono ammessi.\nLa data è da concordare, rimango molto flessibile. Non più tardi del 31.01.2027\n\nAffitto + spese  CHF 1950 al mese."
+   },
+   "postcodeInformation": {
+    "postcode": "6987",
+    "locationName": "Caslano",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "3.5"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "100"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/8791992303.jpg"
+    }
+   }
+  },
+  {
+   "listingID": "83461055",
+   "timestamp": "2026-10-11T13:27:57+02:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "via cantonale 19",
+   "coordinates": {
+    "latitude": 46.0442614,
+    "longitude": 8.9271481
+   },
+   "formattedPrice": "1 350.- al mese",
+   "seoInformation": {
+    "numericPrice": 1350,
+    "itSlug": null
+   },
+   "localization": {
+    "title": "Appartamento 2.5 ",
+    "body": "Come da foto cerco subentrante per appartamento di 2.5 locali a lamone, con lavatrice e asciugatrice,bagno con  box doccia, e bidet, al 2 piano con ascensore ,appena rinnovati nuovi con citofono con video camera vedi esterno ,con balcone ,amessi animali ,tutti traquilli gli inquili .chi fosse interessato  mi contatti .data di entrata da concordare . prezzo 1'200+ acconto spese 150 chf "
+   },
+   "postcodeInformation": {
+    "postcode": "6814",
+    "locationName": "Lamone",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "2.5"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    },
+    {
+     "listingPropertyID": "synthetic_address",
+     "text": "via cantonale 19"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/4524946492.jpg"
+    }
+   }
+  },
+  {
+   "listingID": "83480390",
+   "timestamp": "2026-10-11T23:08:15+02:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "Bellinzona",
+   "coordinates": {
+    "latitude": 46.1938514,
+    "longitude": 9.0237704
+   },
+   "formattedPrice": "960.- al mese",
+   "seoInformation": {
+    "numericPrice": 960,
+    "itSlug": null
+   },
+   "localization": {
+    "title": "Bellinzona: 3½ locali, posizione centrale solo CHF 960.",
+    "body": "Bellinzona: spazioso appartamento arredato di 3½ locali al piano terra, con 2 camere, soggiorno, cucina, bagno con bidè e balcone. Centrale e immerso nel verde, a circa 4 min a piedi dalla stazione.\n\nCHF 960/mese, spese incluse, garage escluso. Disponibile da subito.\n\nSubentro vincolato all'acquisto dei mobili per CHF 1500."
+   },
+   "postcodeInformation": {
+    "postcode": "6500",
+    "locationName": "Bellinzona",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "3"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    },
+    {
+     "listingPropertyID": "synthetic_address",
+     "text": "Bellinzona"
+    }
+   ],
+   "thumbnail": null
+  },
+  {
+   "listingID": "83464641",
+   "timestamp": "2026-10-11T14:29:55+02:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "Via Franscini, 20 - 6830 Chiasso",
+   "coordinates": {
+    "latitude": 45.8360869,
+    "longitude": 9.031034800000002
+   },
+   "formattedPrice": "1 150.- al mese",
+   "seoInformation": {
+    "numericPrice": 1150,
+    "itSlug": null
+   },
+   "localization": {
+    "title": "Cerco Subentrante - 3.5 locali Chiasso centro con balcone",
+    "body": "Appartamento ristrutturato, moderno, spazioso e molto luminoso, in centro Chiasso a 5 minuti  a piedi dalla stazione ferroviaria e 1 minuto da Corso S.Gottardo. Disponibile con ingresso dal 01 gennaio 2027.  Ampio soggiorno con cucina abitabile a vista, balcone, due camere grandi (una con bagno en suite), due bagni con vasca e doccia, lavanderia e ascensore. Affitto chf 1.250/mese tutto compreso (riscaldamento e spese). Se interessati, posso lasciare anche arredamento. No posto auto in condominio ma possibilità di posto esterno fronte casa o in autorimessa a 200 mt. da casa. Se interessati contattare +39 / 338.825.3857 Gabriella"
+   },
+   "postcodeInformation": {
+    "postcode": "6830",
+    "locationName": "Chiasso",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "3.5"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "85"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    },
+    {
+     "listingPropertyID": "synthetic_address",
+     "text": "Via Franscini, 20 - 6830 Chiasso"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/0629427722.jpg"
+    }
+   }
+  },
+  {
+   "listingID": "83459894",
+   "timestamp": "2026-10-11T14:56:46+02:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "",
+   "coordinates": {
+    "latitude": 46.2111136,
+    "longitude": 8.6746955
+   },
+   "formattedPrice": "1 350.- al mese",
+   "seoInformation": {
+    "numericPrice": 1350,
+    "itSlug": null
+   },
+   "localization": {
+    "title": "Soleggiato e tranquillo appartamento di 4 locali a Loco",
+    "body": "Subentrante per appartamento soleggiato e tranquillo di 4 locali a Loco\nIl nostro bellissimo appartamento di 4 locali (circa 100 m2) si libererà in primavera (aprile/maggio) 2027.\nPosizione super soleggiata, anche in inverno, stanze alte e luminose, ampio carport (incluso), balcone, terrazza, lavatrice/asciugatrice privata e legnaia. Riscaldamento: stufa a pellet, camino ed elettrico. Bellissima posizione direttamente presso la cascata con numerose possibilità di balneazione. Chf 1350 escl.\nIn caso di interesse, scrivere in privato."
+   },
+   "postcodeInformation": {
+    "postcode": "6661",
+    "locationName": "Loco",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "4"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "100"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/9911028355.jpg"
+    }
+   }
+  },
+  {
+   "listingID": "83916061",
+   "timestamp": "2026-11-01T22:36:51+01:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "",
+   "coordinates": {
+    "latitude": 46.009366,
+    "longitude": 8.9507851
+   },
+   "formattedPrice": "Gratis",
+   "seoInformation": {
+    "numericPrice": null,
+    "itSlug": null
+   },
+   "localization": {
+    "title": "Cerca un appartamento di 2 - 3,5 locali regione di Lugano",
+    "body": "Coppia di coniugi svizzeri cerca un appartamento di 2  3.5 locali nella regione di Lugano.\nDa subito o previo accordo.\nCellulare:  <phone>  /  WhatsApp\nSaremmo grati per qualsiasi segnalazione o contatto diretto.\nCordiali saluti,\n--------------------------------------------------------------------------------------------------------\nCoppia di coniugi svizzeri cerca un appartamento di 2-3,5 locali nella regione di Lugano.\nDa subito o previo accordo.\nCellulare:  <phone>  /  WhatsApp \nSaremmo grati per qualsiasi segnalazione o contatto diretto.\nCordiali saluti,"
+   },
+   "postcodeInformation": {
+    "postcode": "6900",
+    "locationName": "Lugano",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "2"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    }
+   ],
+   "thumbnail": null
+  },
+  {
+   "listingID": "82220338",
+   "timestamp": "2026-10-14T16:44:49+02:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "Via Dragone 13",
+   "coordinates": {
+    "latitude": 46.35081659999999,
+    "longitude": 8.9727341
+   },
+   "formattedPrice": "1 303.- al mese",
+   "seoInformation": {
+    "numericPrice": 1303,
+    "itSlug": "ticino/immobili/appartamenti/cercasi-subentrante-dal-31-gennaio"
+   },
+   "localization": {
+    "title": "Cercasi subentrante dal 31 Gennaio ",
+    "body": "Cerco un subentrante Grande appartamento di 3.5 locali situato in posizione strategica, a 2 minuti a piedi  dalla stazione e vicino a negozi, asili, scuole e mezzi pubblici.\n2 camere da letto spaziose \nGrande salotto\n2 bagni uno con vasca e laltro con doccia \nPossibilità di mettere lavatrice e asciugatrice \n\n1303 tutto incluso.\n\n\n<phone>"
+   },
+   "postcodeInformation": {
+    "postcode": "6710",
+    "locationName": "Biasca",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "4"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "0"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    },
+    {
+     "listingPropertyID": "synthetic_address",
+     "text": "Via Dragone 13"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/7015288785.jpg"
+    }
+   }
+  },
+  {
+   "listingID": "76491950",
+   "timestamp": "2026-12-01T22:36:12+01:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "Via Dragone 13",
+   "coordinates": {
+    "latitude": 46.35081659999999,
+    "longitude": 8.9727341
+   },
+   "formattedPrice": "1 303.- al mese",
+   "seoInformation": {
+    "numericPrice": 1303,
+    "itSlug": "ticino/immobili/appartamenti/appartamento-3-5"
+   },
+   "localization": {
+    "title": "Appartamento 3.5 ",
+    "body": "Cerco subentrante per 3.5 locali a Biasca davanti la stazione dei treni vicinissimo alle scuole e a tutti i supermercati.\n\nDa Subito.\n\n2 bagni uno con vasca e l?altro con doccia\nGrande soggiorno\n2 camere da letto\nBalcone grande.\n \n\nAffitto mensile 1303 compreso di spese.\nGiovanni\n\n<phone>\n"
+   },
+   "postcodeInformation": {
+    "postcode": "6710",
+    "locationName": "Biasca",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "4"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "0"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    },
+    {
+     "listingPropertyID": "synthetic_address",
+     "text": "Via Dragone 13"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/7938308701.jpg"
+    }
+   }
+  },
+  {
+   "listingID": "10011217203",
+   "timestamp": "2026-12-10T07:06:18.907Z",
+   "source": {
+    "id": "homegate.ch"
+   },
+   "address": "",
+   "coordinates": {
+    "latitude": 46.19390106201172,
+    "longitude": 9.025400161743164
+   },
+   "seoInformation": {
+    "numericPrice": 1170,
+    "itSlug": null
+   },
+   "formattedPrice": "1 170.- al mese",
+   "localization": {
+    "title": "Zona tranquilla e centrale",
+    "body": "Affittiamo in zona comoda e centrale spazioso appartamento di 67 m2.\ncosì composto:\n\n- Soggiorno con pavimento ini piastrelle\n- 1 camera con parquet\n- Cucina accessoriata\n- Servizio wc con vasca da bagno\n- Armadio a muro in corridoio\n- Terrazza soleggiata \n\nAscensore\nCantina\nAnimali ammessi (escluse le razze pericolose dei cani)\nAssicurazioni per cauzione accettate (3 mesi)\nDurata contrattuale minima: 1 anno\n\n\nA piedi si  raggiunge la zona pedonale del centro di Bellinzona, i centri acquisti e a pochi passi troverete anche una fermata del bus.\n\nLe foto sono riferite ad un appartamento simile nello stesso stabile.\n\nAttendiamo con piacere le vostre richieste di visita."
+   },
+   "postcodeInformation": {
+    "postcode": "6500",
+    "locationName": "Bellinzona"
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "2.5"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "67"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Affittare"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/1000049480484.jpg"
+    }
+   }
+  }
+ ],
+ "buy": [
+  {
+   "listingID": "82344358",
+   "timestamp": "2026-10-11T08:19:14+02:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": " Via Strèda dlla Gésa 11, Dalpe",
+   "coordinates": {
+    "latitude": 46.4556653,
+    "longitude": 8.7616148
+   },
+   "formattedPrice": "299 000.-",
+   "seoInformation": {
+    "numericPrice": 299000,
+    "itSlug": "ticino/immobili/appartamenti/vende-stupendo-appartamento-a-dalpe-un-vero-grande-affare"
+   },
+   "localization": {
+    "title": "Vende stupendo appartamento a Dalpe: un vero grande affare!!",
+    "body": "Occasione imperdibile! Appartamento a Dalpe\nA due passi da tutto, lontano dallo stress. Nel magnifico e caratteristico nucleo di Dalpe, in alta Leventina, proponiamo in vendita un delizioso appartamento, perfetto sia come residenza primaria che come casa di vacanza per gli amanti della montagna e del verde.\nUn'opportunità imperdibile per chi cerca un angolo di pace autentico, senza rinunciare alla comodità dei servizi e delle vie di comunicazione.\nI punti di forza della proprietà:\n Posizione incantevole e strategica: Immerso nel verde e nella tranquillità del nucleo storico, a 1200 metri di altitudine. Si raggiunge comodamente in auto (a soli 10 minuti dall'autostrada, uscita di Quinto) o con l'autopostale dalle stazioni FFS di Airolo e Faido.\n Tutti i servizi a portata di mano: A soli 15 minuti d'auto si raggiungono i centri di Faido e Airolo, completi di negozi, farmacie, ristoranti, banche, studi medici, ospedale e polizia.\n Sport e tempo libero 365 giorni l'anno: Una zona ricca di attività per ogni stagione, ideale per escursioni, relax e divertimento:\n Inverno: Pista da sci a Dalpe (perfetta per i più piccoli), pista di Prato-Leventina e, a soli 20 minuti d'auto, i rinomati impianti di risalita di Airolo-Pesciüm.\n Ghiaccio e passione sportiva: A circa 15 minuti si trovano la storica pista della Valascia (Ambrì-Piotta) e la pista di ghiaccio di Faido.\n\n Indirizzo: Via Strèda dlla Gésa 11, Dalpe\n\nContattaci subito per maggiori informazioni o per organizzare una visita: un'occasione così autentica in alta Leventina è un vero gioiello da cogliere al volo!"
+   },
+   "postcodeInformation": {
+    "postcode": "6774",
+    "locationName": "Dalpe",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "4"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "80"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Acquistare"
+    },
+    {
+     "listingPropertyID": "synthetic_address",
+     "text": " Via Strèda dlla Gésa 11, Dalpe"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/7887575319.jpg"
+    }
+   }
+  },
+  {
+   "listingID": "82358794",
+   "timestamp": "2026-10-11T09:01:15+02:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "",
+   "coordinates": {
+    "latitude": 46.12379929999999,
+    "longitude": 8.6833242
+   },
+   "formattedPrice": "690 000.-",
+   "seoInformation": {
+    "numericPrice": 690000,
+    "itSlug": "ticino/immobili/appartamenti/wohnung-an-panoramaseeblicklage"
+   },
+   "localization": {
+    "title": "Appartamento in posizione panoramica con vista sul lago",
+    "body": ">> Le chiedo gentilmente di contattarmi. Le manderò la documentazione con tutte le foto. \nPosso presentarle ulteriori 1000 immobili nel cantone Ticino.\n\n>> Bitte kontaktieren Sie mich. Gerne sende ich Ihnen die Dokumentation mit allen Fotos zu.\nZudem könnte ich Ihnen weitere 1000 Immobilien im ganzen TI zum Kauf anbieten.\n\nINFORMAZIONI IN ITALIANO: <phone> Beat Geiersberger\n\n\nQuesto attraente appartamento di 4 1/2 locali conquista per la sua posizione tranquilla e soleggiata a Brissago e per la magnifica vista panoramica sul Lago Maggiore. L'immobile offre un piacevole e riservato ambiente residenziale. Grazie alla generosa distribuzione degli spazi, agli ambienti luminosi e alla pianta ben studiata, l'appartamento soddisfa i più elevati standard di comfort abitativo.\n\nL'ingresso conduce direttamente all'ampia zona giorno con soggiorno e sala da pranzo, che incanta con una grande finestra e una vista da sogno sul lago, rappresentando il cuore dell'abitazione. La cucina separata è funzionale, distinta dalla zona giorno, e offre spazio sufficiente per le esigenze quotidiane. Dal soggiorno si accede al balcone che, con la sua mozzafiato vista panoramica sul Lago Maggiore, invita a sostare e godersi il momento.\n\nLa zona notte comprende in totale tre camere da letto, tra cui un'ampia camera matrimoniale con accesso diretto al balcone e una splendida vista sul lago. Le altre due camere si prestano idealmente come camerette per bambini, ufficio o camera per gli ospiti. L'offerta degli spazi è completata da un bagno con vasca, WC e lavabo, nonché da un secondo WC per gli ospiti con lavabo.\n\nL'immobile si trova in una zona residenziale tranquilla e ideale per le famiglie, offrendo allo stesso tempo un buon accesso alle principali infrastrutture. Negozi, scuole e altri servizi si trovano a breve distanza e sono facilmente raggiungibili. Questo appartamento è ideale per famiglie, coppie o persone che danno valore ad ampi spazi abitativi, una posizione tranquilla e una vista panoramica unica sul Lago Maggiore in un condominio curato di soli sei appartamenti.\n\nLa casa è raggiungibile direttamente in auto. È disponibile un proprio posto auto in garage. Il tragitto in auto verso Locarno dura dieci minuti e verso l'uscita autostradale Bellinzona Sud 30 minuti. Con il bus urbano si raggiunge Brissago fino a mezzanotte. Nel villaggio è presente un negozio, mentre nella vicina Italia si trovano numerose possibilità di acquisto.\n**************\nQuesto attraente appartamento di 4 1/2 locali conquista per la sua posizione tranquilla e soleggiata a Brissago e per la magnifica vista panoramica sul Lago Maggiore. Lo stabile garantendo un ambiente residenziale riservato e piacevole. Grazie agli spazi generosi, agli ambienti luminosi e alla distribuzione degli spazi ben studiata, l´appartamento soddisfa i più elevati standard di comfort abitativo.\n\nL´ingresso conduce direttamente all´ampia zona giorno con soggiorno e sala da pranzo, caratterizzata da una grande finestra che offre una splendida vista sul lago e rappresenta il cuore dell´abitazione. La cucina separata è funzionale e dispone di spazio sufficiente per l´uso quotidiano. Dal soggiorno si accede al balcone, che regala una spettacolare vista panoramica sul Lago Maggiore, ideale per rilassarsi e trascorrere piacevoli momenti all´aperto.\n\nLa zona notte comprende tre camere da letto, tra cui una spaziosa camera matrimoniale con accesso diretto al balcone e splendida vista sul lago. Le altre due camere si prestano perfettamente come camere per bambini, studio oppure camere per gli ospiti. L´offerta degli spazi è completata da un bagno con vasca, WC e lavabo, nonché da un WC separato con lavabo.\nL´immobile si trova in una zona residenziale tranquilla e adatta alle famiglie, offrendo al contempo un ottimo collegamento con le principali infrastrutture. Nelle immediate vicinanze si trovano negozi, scuole e numerosi servizi, comodamente raggiungibili."
+   },
+   "postcodeInformation": {
+    "postcode": "6614",
+    "locationName": "Brissago",
+    "canton": {
+     "shortName": "TI"
+    }
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "4.5"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "85"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Acquistare"
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/8251079618.jpg"
+    }
+   }
+  },
+  {
+   "listingID": "80566150",
+   "timestamp": "2026-11-16T09:29:18+01:00",
+   "source": {
+    "id": "tutti"
+   },
+   "address": "Vocaglia - Comologno ",
+   "coordinates": null,
+   "formattedPrice": "349 000.-",
+   "seoInformation": {
+    "numericPrice": 349000,
+    "itSlug": "ticino/immobili/appartamenti/appartamento-rustico-vocaglia-valle-onsernone"
+   },
+   "localization": {
+    "title": "Appartamento rustico Vocaglia/Valle Onsernone",
+    "body": "Nel nucleo di Vocaglia in valle Onsernone a soli 35 minuti da Locarno e Ascona, vendo affascinante appartamento di 5 locali in casa bifamiliare al primo piano di una tipica casa ticinese in pietra. \nA completare la proprietà grottino con camino ad uso esclusivo. Posteggi pubblici gratuiti.\n\nPer maggiori informazioni contattatemi. \n"
+   },
+   "postcodeInformation": {
+    "postcode": "6663",
+    "locationName": null,
+    "canton": null
+   },
+   "properties": [
+    {
+     "listingPropertyID": "apartment_realEstateRooms",
+     "text": "5"
+    },
+    {
+     "listingPropertyID": "apartment_realEstateSize",
+     "text": "104"
+    },
+    {
+     "listingPropertyID": "synthetic_priceClass",
+     "text": "Acquistare"
+    },
+    {
+     "listingPropertyID": "synthetic_address",
+     "text": "Vocaglia - Comologno "
+    }
+   ],
+   "thumbnail": {
+    "rendition": {
+     "src": "https://c.tutti.ch/big/6565910978.jpg"
+    }
+   }
+  }
+ ]
+}

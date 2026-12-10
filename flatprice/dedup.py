@@ -44,7 +44,7 @@ import pandas as pd
 MAX_DIST_M = 40.0
 M2_TOL = 0.05
 PRICE_TOL = 0.03
-PORTAL_PRIORITY = {"homegate": 0, "flatfox": 1}
+PORTAL_PRIORITY = {"homegate": 0, "flatfox": 1, "tutti": 2}
 TRUSTED_PORTALS = ("flatfox",)  # see flatprice.quality
 # Taken from the trusted copy when the canonical row disagrees with it.
 TRUSTED_FIELDS = ["price", "price_net", "rooms", "living_space_m2", "title"]
