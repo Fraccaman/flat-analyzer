@@ -86,7 +86,10 @@ jobs:
       - name: Scrape, analyze, build
         if: ${{ !inputs.skip_scrape }}
         env:
+          # http://user-...-session-{session}-lifetime-30:pass@host:port ({session}: new id each run)
           PROXY_URL: ${{ secrets.PROXY_URL }}
+          # homegate cookies from a browser that passed DataDome (`just cookies-secret`)
+          BROWSER_COOKIES: ${{ secrets.BROWSER_COOKIES }}
           OFFER: ${{ inputs.offer }}
         run: |
           # Headful Chrome needs a display; use a virtual one if none is available.

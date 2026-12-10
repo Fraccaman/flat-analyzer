@@ -133,7 +133,7 @@ def test_registry():
 
 
 def test_parse_proxy():
-    from flatprice.browser import parse_proxy
+    from flatprice.proxy import parse_proxy
 
     assert parse_proxy(None) is None
     assert parse_proxy("user:p%40ss@proxy.ch:8080") == {

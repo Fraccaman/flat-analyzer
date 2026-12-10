@@ -107,3 +107,19 @@ db-push:
     git push origin HEAD:data
     git rev-parse HEAD > "{{ justfile_directory() }}/{{ db_base }}"
     echo "pushed origin/data@$(git rev-parse --short HEAD)"
+
+# Print the homegate cookies of the local browser profile (add --refresh to visit homegate first)
+cookies *args:
+    uv run flatprice cookies {{ args }}
+
+# Visit homegate in a visible Chrome (solve a captcha if asked), then store its cookies in the BROWSER_COOKIES secret
+[confirm("Open homegate, then upload its cookies to the BROWSER_COOKIES GitHub secret?")]
+cookies-secret:
+    uv run flatprice cookies --refresh | gh secret set BROWSER_COOKIES
+    @echo "BROWSER_COOKIES updated"
+
+# Set the PROXY_URL GitHub secret (prompts for the value; use {session} for a new proxy session per run)
+[confirm("Set the PROXY_URL GitHub secret?")]
+proxy-secret:
+    @read -r -s -p "PROXY_URL (http://user:pass@host:port): " url; echo; printf '%s' "$url" | gh secret set PROXY_URL
+    @echo "PROXY_URL updated"

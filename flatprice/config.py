@@ -36,6 +36,7 @@ class ScrapeConfig(BaseModel):
         # measured on homegate (Dec 2026): error reporting, cookie banner, ads
         "*sentry.io*", "*cookielaw.org*", "*onetrust.com*", "*relevant-digital.com*", "*alloy.ch*",
         "*adnxs.com*", "*adsrvr.org*", "*amazon-adsystem.com*",
+        "*homegate.ch/sstgtm*",  # homegate's own Google Tag Manager (analytics, 228 kB)
     ])
     # Chrome's disk cache cap: the profile (cache included) is kept between CI runs.
     disk_cache_mb: int = 100

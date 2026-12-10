@@ -2,7 +2,9 @@
 
 Portals such as Homegate sit behind DataDome, which blocks headless browsers.
 We therefore launch a real, headful Chrome (falling back to the bundled
-Chromium) with the most obvious automation fingerprint disabled.
+Chromium) with the most obvious automation fingerprint disabled, a persistent
+profile, the proxy of flatprice.proxy, the cookies of flatprice.cookies, and
+bandwidth savings for a proxy billed per GB (`save_bandwidth`).
 """
 
 from __future__ import annotations
@@ -11,12 +13,13 @@ import os
 import random
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Iterator, Optional
-from urllib.parse import unquote, urlparse
 
 from flatprice.config import ScrapeConfig
+from flatprice.cookies import export_cookies, seed_cookies
+from flatprice.proxy import browser_proxy
 
 DEBUG_DIR = Path("data/debug")
 LAUNCH_ARGS = ["--disable-blink-features=AutomationControlled"]
@@ -71,70 +74,70 @@ def save_bandwidth(page, cfg: ScrapeConfig) -> NetMeter:
     return meter
 
 
-def parse_proxy(url: Optional[str]) -> Optional[dict]:
-    """Turn `[scheme://][user:pass@]host:port` into a Playwright proxy dict."""
-    if not url:
-        return None
-    if "://" not in url:
-        url = "http://" + url
-    parts = urlparse(url)
-    if not parts.hostname:
-        raise ValueError(f"invalid PROXY_URL: {url!r}")
-    server = f"{parts.scheme}://{parts.hostname}"
-    if parts.port:
-        server += f":{parts.port}"
-    proxy: dict = {"server": server}
-    if parts.username:
-        proxy["username"] = unquote(parts.username)
-    if parts.password:
-        proxy["password"] = unquote(parts.password)
-    return proxy
+def _launch(p, cfg: ScrapeConfig, *, headless: bool, proxy: Optional[dict] = None):
+    """(context, close): the persistent profile `cfg.profile_dir` (a returning visitor
+    with cookies and cache: DataDome challenges fresh browsers far more), else a
+    throwaway context. System Chrome first, the bundled Chromium as fallback."""
+    kwargs: dict = {"headless": headless, "args": launch_args(cfg)}
+    if proxy:
+        kwargs["proxy"] = proxy
+
+    def chrome_first(launch, **kw):
+        try:
+            return launch(channel="chrome", **kw)
+        except Exception as exc:  # noqa: BLE001 - no system Chrome installed
+            print(f"[browser] system Chrome unavailable ({exc.__class__.__name__}); "
+                  "falling back to bundled Chromium", file=sys.stderr)
+            return launch(**kw)
+
+    if cfg.profile_dir:
+        Path(cfg.profile_dir).mkdir(parents=True, exist_ok=True)
+        context = chrome_first(p.chromium.launch_persistent_context, user_data_dir=cfg.profile_dir,
+                               **kwargs, **CONTEXT_KWARGS)
+        return context, context.close
+    browser = chrome_first(p.chromium.launch, **kwargs)
+    return browser.new_context(**CONTEXT_KWARGS), browser.close
+
+
+def _first_page(context):
+    return context.pages[0] if context.pages else context.new_page()
 
 
 @contextmanager
 def open_browser(cfg: ScrapeConfig) -> Iterator["object"]:
-    """Yield a Playwright `Page` in a fresh it-CH browser context."""
+    """Yield a Playwright `Page` in an it-CH browser context: through PROXY_URL if set
+    (flatprice.proxy), seeded with BROWSER_COOKIES (flatprice.cookies), with the
+    bandwidth savings and traffic meter of `save_bandwidth`."""
     from playwright.sync_api import sync_playwright
 
-    proxy = parse_proxy(os.environ.get("PROXY_URL"))
+    with ExitStack() as stack:
+        p = stack.enter_context(sync_playwright())
+        context, close = _launch(p, cfg, headless=cfg.headless, proxy=browser_proxy(stack))
+        stack.callback(close)  # closed before the proxy forwarder and Playwright
+        seed_cookies(context, os.environ.get("BROWSER_COOKIES"))
+        page = _first_page(context)
+        save_bandwidth(page, cfg)
+        yield page
+
+
+def profile_cookies(cfg: ScrapeConfig, refresh_url: Optional[str] = None, wait_s: float = 180) -> list[dict]:
+    """Cookies of the profile `cfg.profile_dir` (flatprice.cookies.COOKIE_DOMAINS).
+    With `refresh_url`, first open it in a visible Chrome (no proxy) and wait up to
+    `wait_s` for homegate's results: if a captcha shows, solve it in the window."""
+    from playwright.sync_api import sync_playwright
+
     with sync_playwright() as p:
-        launch_kwargs: dict = {"headless": cfg.headless, "args": launch_args(cfg)}
-        if proxy:
-            launch_kwargs["proxy"] = proxy
-        if cfg.profile_dir:
-            # Persistent profile: a returning visitor with cookies, not a blank
-            # browser every run (DataDome challenges fresh sessions far more).
-            Path(cfg.profile_dir).mkdir(parents=True, exist_ok=True)
-            ctx_kwargs = dict(launch_kwargs, user_data_dir=cfg.profile_dir, **CONTEXT_KWARGS)
-            try:
-                context = p.chromium.launch_persistent_context(channel="chrome", **ctx_kwargs)
-            except Exception as exc:  # no system Chrome installed
-                _fallback_note(exc)
-                context = p.chromium.launch_persistent_context(**ctx_kwargs)
-            try:
-                page = context.pages[0] if context.pages else context.new_page()
-                save_bandwidth(page, cfg)
-                yield page
-            finally:
-                context.close()
-            return
+        context, close = _launch(p, cfg, headless=not refresh_url)
         try:
-            browser = p.chromium.launch(channel="chrome", **launch_kwargs)
-        except Exception as exc:  # no system Chrome installed
-            _fallback_note(exc)
-            browser = p.chromium.launch(**launch_kwargs)
-        try:
-            context = browser.new_context(**CONTEXT_KWARGS)
-            page = context.new_page()
-            save_bandwidth(page, cfg)
-            yield page
+            if refresh_url:
+                page = _first_page(context)
+                page.goto(refresh_url, wait_until="domcontentloaded", timeout=90_000)
+                print("[browser] waiting for the results (solve the captcha in the window if one shows)…",
+                      file=sys.stderr)
+                page.wait_for_function("() => window.__INITIAL_STATE__ !== undefined", timeout=wait_s * 1000)
+            return export_cookies(context)
         finally:
-            browser.close()
-
-
-def _fallback_note(exc: Exception) -> None:
-    print(f"[browser] system Chrome unavailable ({exc.__class__.__name__}); "
-          "falling back to bundled Chromium", file=sys.stderr)
+            close()
 
 
 def human_pause(cfg: ScrapeConfig, sleep=time.sleep) -> float:

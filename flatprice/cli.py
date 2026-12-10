@@ -163,6 +163,24 @@ def cmd_run(cfg: Config, args) -> int:
     return rc
 
 
+def cmd_cookies(cfg: Config, args) -> int:
+    """Print the browser profile's homegate cookies (DataDome, Cloudflare) as JSON,
+    the value of the BROWSER_COOKIES secret that lets CI's blank browser past the
+    anti-bot check."""
+    import json
+
+    from flatprice.browser import profile_cookies
+
+    url = "https://www.homegate.ch/affittare/appartamento/luogo-lugano/lista-annunci" if args.refresh else None
+    cookies = profile_cookies(cfg.scrape, refresh_url=url)
+    names = {c["name"] for c in cookies}
+    if "datadome" not in names:
+        _log("warning: no datadome cookie in the profile; run with --refresh first")
+    _log(f"{len(cookies)} cookies: {', '.join(sorted(names))}")
+    print(json.dumps(cookies))
+    return 0 if cookies else 1
+
+
 def cmd_serve(cfg: Config, args) -> int:
     directory = Path(cfg.dist_dir).resolve()
     if not (directory / "index.html").exists():
@@ -218,6 +236,9 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("quality", help="recompute data-quality flags (perturbed portal data) and report")
     p.add_argument("--all", action="store_true", help="count delisted flats too")
     p.add_argument("--show", action="store_true", help="list listings whose latest data is flagged")
+    p = sub.add_parser("cookies", help="print the browser profile's homegate cookies as JSON (BROWSER_COOKIES secret)")
+    p.add_argument("--refresh", action="store_true",
+                   help="first open homegate in a visible Chrome (solve a captcha there if one shows)")
     p = sub.add_parser("serve", help="serve the built site locally")
     p.add_argument("--port", type=int, default=8000)
 
@@ -226,6 +247,7 @@ def main(argv: list[str] | None = None) -> None:
     handlers = {
         "scrape": cmd_scrape, "seed": cmd_seed, "analyze": cmd_analyze,
         "build": cmd_build, "run": cmd_run, "serve": cmd_serve, "quality": cmd_quality,
+        "cookies": cmd_cookies,
     }
     sys.exit(handlers[args.command](cfg, args))
 
