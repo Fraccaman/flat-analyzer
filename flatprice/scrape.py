@@ -139,11 +139,32 @@ def run_scrape(config: Config, open_browser: Optional[Callable] = None) -> dict:
         finally:
             store.close()
 
+    _write_browser_health(config, searches)
     metered = [e["mb"] for e in searches if e.get("mb") is not None]
     traffic = round(sum(metered), 2) if metered else None
     _log(f"run {run_id}: {status}, {total} listings" + (f", browser traffic {traffic} MB" if traffic is not None else ""))
     return {"run_id": run_id, "status": status, "n_listings": total, "traffic_mb": traffic,
             "searches": searches, "quality": health}
+
+
+BROWSER_HEALTH = "browser-health"  # next to the database; read by the CI workflow
+
+
+def _write_browser_health(config: Config, searches: list[dict]) -> None:
+    """Write "ok" / "blocked" for the browser searches of this run (nothing if none
+    ran). CI keeps the browser profile only after "ok": a blocked browser's
+    DataDome cookie is burned and would override a fresh BROWSER_COOKIES."""
+    from pathlib import Path
+
+    browser = [e for e in searches if getattr(get_portal(e["portal"]), "needs_browser", True)]
+    if not browser:
+        return
+    status = "blocked" if any(e["status"] == "blocked" for e in browser) else "ok"
+    path = Path(config.db_path).parent / BROWSER_HEALTH
+    try:
+        path.write_text(status + "\n", encoding="utf-8")
+    except OSError as exc:
+        _log(f"could not write {path}: {exc}")
 
 
 def _net_bytes(page) -> int:

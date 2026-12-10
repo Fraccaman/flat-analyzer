@@ -120,21 +120,31 @@ def open_browser(cfg: ScrapeConfig) -> Iterator["object"]:
         yield page
 
 
-def profile_cookies(cfg: ScrapeConfig, refresh_url: Optional[str] = None, wait_s: float = 180) -> list[dict]:
+def profile_cookies(cfg: ScrapeConfig, refresh_url: Optional[str] = None, wait_s: float = 600) -> list[dict]:
     """Cookies of the profile `cfg.profile_dir` (flatprice.cookies.COOKIE_DOMAINS).
-    With `refresh_url`, first open it in a visible Chrome (no proxy) and wait up to
-    `wait_s` for homegate's results: if a captcha shows, solve it in the window."""
+
+    With `refresh_url`, first open it in a visible Chrome and wait up to `wait_s` for
+    homegate's results: if a captcha shows, solve it in the window. That browser is
+    a plain one (images on: the captcha needs them, and a browser without images
+    looks like a bot) and goes through PROXY_URL if set, so the cookies come from
+    the same kind of IP the scrapes use (not, e.g., a shared iCloud Relay / WARP IP)."""
     from playwright.sync_api import sync_playwright
 
-    with sync_playwright() as p:
-        context, close = _launch(p, cfg, headless=not refresh_url)
+    if refresh_url:
+        cfg = cfg.model_copy(update={"block_resources": False})
+    with ExitStack() as stack, sync_playwright() as p:
+        context, close = _launch(p, cfg, headless=not refresh_url, proxy=browser_proxy(stack) if refresh_url else None)
         try:
             if refresh_url:
                 page = _first_page(context)
                 page.goto(refresh_url, wait_until="domcontentloaded", timeout=90_000)
-                print("[browser] waiting for the results (solve the captcha in the window if one shows)…",
-                      file=sys.stderr)
-                page.wait_for_function("() => window.__INITIAL_STATE__ !== undefined", timeout=wait_s * 1000)
+                print(f"[browser] waiting up to {wait_s / 60:.0f} min for the results: if a captcha shows, "
+                      "solve it in the window and leave the window open", file=sys.stderr)
+                try:
+                    page.wait_for_function("() => window.__INITIAL_STATE__ !== undefined", timeout=wait_s * 1000)
+                except Exception:
+                    save_debug(page, "cookies-refresh-failed")  # what homegate showed: captcha or hard block
+                    raise
             return export_cookies(context)
         finally:
             close()

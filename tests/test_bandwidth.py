@@ -113,3 +113,36 @@ def test_circuit_breaker_can_be_disabled(tmp_path, monkeypatch):
                  searches=[SearchSpec(label=f"b{i}", portal="blocked") for i in range(4)])
     run_scrape(cfg, open_browser=browser)
     assert calls == ["b0", "b1", "b2", "b3"]
+
+
+def test_browser_health_file(tmp_path, monkeypatch):
+    class Blocked:
+        name = "blocked"
+        needs_browser = True
+
+        def build_url(self, spec):
+            return "x"
+
+        def scrape(self, page, spec, cfg):
+            raise BlockedError("captcha")
+            yield
+
+    class Http:
+        name = "http"
+        needs_browser = False
+
+        def build_url(self, spec):
+            return "x"
+
+        def scrape(self, page, spec, cfg):
+            yield Listing(portal="http", portal_id=spec.label, url="u", search=spec.label, price=1000)
+
+    monkeypatch.setitem(registry.PORTALS, "blocked", Blocked)
+    monkeypatch.setitem(registry.PORTALS, "http", Http)
+    _, browser = _fake_browser(0)
+    health = tmp_path / "browser-health"
+    run_scrape(Config(db_path=tmp_path / "db.sqlite", searches=[SearchSpec(label="h", portal="http")]), open_browser=browser)
+    assert not health.exists()  # no browser search: nothing to say
+    run_scrape(Config(db_path=tmp_path / "db.sqlite", searches=[SearchSpec(label="b", portal="blocked"),
+                                                                 SearchSpec(label="h2", portal="http")]), open_browser=browser)
+    assert health.read_text().strip() == "blocked"

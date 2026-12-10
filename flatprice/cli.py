@@ -172,7 +172,8 @@ def cmd_cookies(cfg: Config, args) -> int:
     from flatprice.browser import profile_cookies
 
     url = "https://www.homegate.ch/affittare/appartamento/luogo-lugano/lista-annunci" if args.refresh else None
-    cookies = profile_cookies(cfg.scrape, refresh_url=url)
+    scrape_cfg = cfg.scrape.model_copy(update={"profile_dir": args.profile}) if args.profile else cfg.scrape
+    cookies = profile_cookies(scrape_cfg, refresh_url=url)
     names = {c["name"] for c in cookies}
     if "datadome" not in names:
         _log("warning: no datadome cookie in the profile; run with --refresh first")
@@ -238,7 +239,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--show", action="store_true", help="list listings whose latest data is flagged")
     p = sub.add_parser("cookies", help="print the browser profile's homegate cookies as JSON (BROWSER_COOKIES secret)")
     p.add_argument("--refresh", action="store_true",
-                   help="first open homegate in a visible Chrome (solve a captcha there if one shows)")
+                   help="first open homegate in a visible Chrome, through PROXY_URL if set "
+                        "(solve a captcha there if one shows)")
+    p.add_argument("--profile", metavar="DIR",
+                   help="browser profile to use instead of scrape.profile_dir (e.g. a fresh one)")
     p = sub.add_parser("serve", help="serve the built site locally")
     p.add_argument("--port", type=int, default=8000)
 

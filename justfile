@@ -115,8 +115,13 @@ cookies *args:
 # Visit homegate in a visible Chrome (solve a captcha if asked), then store its cookies in the BROWSER_COOKIES secret
 [confirm("Open homegate, then upload its cookies to the BROWSER_COOKIES GitHub secret?")]
 cookies-secret:
-    uv run flatprice cookies --refresh | gh secret set BROWSER_COOKIES
-    @echo "BROWSER_COOKIES updated"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+    uv run flatprice cookies --refresh > "$tmp"   # exits non-zero without results
+    grep -q '"name": "datadome"' "$tmp" || { echo "no datadome cookie: secret NOT updated" >&2; exit 1; }
+    gh secret set BROWSER_COOKIES < "$tmp"
+    echo "BROWSER_COOKIES updated"
 
 # Set the PROXY_URL GitHub secret (prompts for the value; use {session} for a new proxy session per run)
 [confirm("Set the PROXY_URL GitHub secret?")]
