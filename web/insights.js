@@ -4,8 +4,8 @@
 
 import { OFFERS, offerHref } from "./offers.js";
 import { VERDICTS } from "./deal.js";
-import { initThemeButton } from "./theme.js";
-import { $, isNum, nf0, nf1, esc, loadJson } from "./ui.js";
+import { t, tc } from "./i18n.js";
+import { $, isNum, nf0, nf1, esc, loadJson, initPage, offerText, fmtDate, fmtDateTime } from "./ui.js";
 import {
   MIN_AREA_N,
   PREMIUMS,
@@ -36,15 +36,16 @@ const priceText = (v, offer) => {
 const shortPrice = (v, offer) =>
   OFFERS[offer].buy && isNum(v) && v >= 1e6 ? `CHF ${nf1.format(v / 1e6).replace(/0$/, "")} M` : priceText(v, offer);
 const m2Text = (v, offer) => (isNum(v) ? (OFFERS[offer].buy ? nf0 : nf1).format(v) : "–");
-const titleOf = (offer) => (OFFERS[offer].buy ? "Buy" : "Rent");
+const titleOf = (offer) => offerText(offer, "tab");
 const wordOf = (offer) => titleOf(offer).toLowerCase();
+const perOf = (offer) => offerText(offer, "per"); // "/mo" for rents, "" for sales
 
 /* ---------- building blocks (HTML strings) ---------- */
 const join = (xs) => xs.join("");
 /** ` data-tip="…"` attribute for the shared tooltip. */
 const tipAttr = (text) => ` data-tip="${esc(text)}"`;
 const hint = (text) => `<p class="hint">${text}</p>`;
-const TOO_FEW = hint("Too few listings.");
+const TOO_FEW = hint(t("Too few listings."));
 
 /** Bar filling `frac` (0..1) of its track. */
 const bar = (frac, cls = "") =>
@@ -83,10 +84,10 @@ const table = ({ cls = "", caption, head, rows }) =>
 /* ---------- headline band ---------- */
 function renderBanner(s) {
   const items = [];
-  if (s.rent) items.push([nf0.format(s.rent.n), "rentals tracked"], [priceText(s.rent.price, "rent"), "median rent a month"]);
-  if (s.buy) items.push([nf0.format(s.buy.n), "flats for sale"], [shortPrice(s.buy.price, "buy"), "median asking price"]);
+  if (s.rent) items.push([nf0.format(s.rent.n), t("rentals tracked")], [priceText(s.rent.price, "rent"), t("median rent a month")]);
+  if (s.buy) items.push([nf0.format(s.buy.n), t("flats for sale")], [shortPrice(s.buy.price, "buy"), t("median asking price")]);
   const years = s.rent && s.buy ? yearsOfRent(s.rent.m2price, s.buy.m2price) : null;
-  if (isNum(years)) items.push([nf0.format(years), "years of rent buy a flat"]);
+  if (isNum(years)) items.push([nf0.format(years), t("years of rent buy a flat")]);
   return `<dl class="ins-banner">${join(items.map(([v, l]) => `<div><dd>${v}</dd><dt>${esc(l)}</dt></div>`))}</dl>`;
 }
 
@@ -94,24 +95,24 @@ function renderBanner(s) {
 function renderKpis(s, offer) {
   const o = OFFERS[offer];
   return `<dl class="ins-tiles">
-    ${tile("Listings", nf0.format(s.n))}
-    ${tile(o.buy ? "Median price" : "Median rent", priceText(s.price, offer), o.per)}
-    ${tile("Median CHF/m²", m2Text(s.m2price, offer), o.per)}
-    ${tile("Median size", isNum(s.size) ? nf0.format(s.size) : "–", "m²")}
-    ${tile("Good or great deals", pct0(s.goodShare), "", "ins-tile-great")}
-    ${o.buy && isNum(s.yieldPct) ? tile("Median gross yield", pct1(s.yieldPct)) : ""}
+    ${tile(t("Listings"), nf0.format(s.n))}
+    ${tile(offerText(offer, "median"), priceText(s.price, offer), perOf(offer))}
+    ${tile(t("Median CHF/m²"), m2Text(s.m2price, offer), perOf(offer))}
+    ${tile(t("Median size"), isNum(s.size) ? nf0.format(s.size) : "–", "m²")}
+    ${tile(t("Good or great deals"), pct0(s.goodShare), "", "ins-tile-great")}
+    ${o.buy && isNum(s.yieldPct) ? tile(t("Median gross yield"), pct1(s.yieldPct)) : ""}
   </dl>`;
 }
 
 function renderVerdicts(s) {
-  if (!s.judged) return hint("No verdicts in this data.");
+  if (!s.judged) return hint(t("No verdicts in this data."));
   const pctOf = (v) => share(s.verdicts[v.id], s.judged);
   const segs = VERDICTS.filter((v) => s.verdicts[v.id]).map(
     (v) =>
-      `<span class="ins-seg v-${v.id}" style="flex-grow:${pctOf(v)}"${tipAttr(`${v.label}: ${nf0.format(s.verdicts[v.id])} listings (${pct1(pctOf(v))})`)}></span>`,
+      `<span class="ins-seg v-${v.id}" style="flex-grow:${pctOf(v)}"${tipAttr(`${tc("verdict", v.label)}: ${t("{n} listings", { n: nf0.format(s.verdicts[v.id]) })} (${pct1(pctOf(v))})`)}></span>`,
   );
-  const legend = VERDICTS.map((v) => `<li><span class="ins-key v-${v.id}" aria-hidden="true"></span>${esc(v.short)} <b>${pct0(pctOf(v))}</b></li>`);
-  return `<div class="ins-stack" role="img" aria-label="Deal verdicts">${join(segs)}</div><ul class="ins-legend">${join(legend)}</ul>`;
+  const legend = VERDICTS.map((v) => `<li><span class="ins-key v-${v.id}" aria-hidden="true"></span>${esc(tc("verdict", v.short))} <b>${pct0(pctOf(v))}</b></li>`);
+  return `<div class="ins-stack" role="img" aria-label="${t("Deal verdicts")}">${join(segs)}</div><ul class="ins-legend">${join(legend)}</ul>`;
 }
 
 function renderRooms(s, offer) {
@@ -120,9 +121,9 @@ function renderRooms(s, offer) {
   const max = Math.max(...rows.map((r) => r.price));
   const items = rows.map((r) => {
     const value = priceText(r.price, offer);
-    const size = isNum(r.size) ? ` · median ${nf0.format(r.size)} m²` : "";
-    return `<li${tipAttr(`${r.label}: median ${value}${OFFERS[offer].per} · ${nf0.format(r.n)} listings${size}`)}>
-      <span class="ins-bar-label">${esc(r.label)}</span>${bar(r.price / max)}<span class="ins-bar-val">${value}</span><span class="ins-bar-n">${nf0.format(r.n)}</span></li>`;
+    const size = isNum(r.size) ? ` · ${t("median {v} m²", { v: nf0.format(r.size) })}` : "";
+    return `<li${tipAttr(`${t(r.label)}: ${t("median {v}", { v: value + perOf(offer) })} · ${t("{n} listings", { n: nf0.format(r.n) })}${size}`)}>
+      <span class="ins-bar-label">${esc(t(r.label))}</span>${bar(r.price / max)}<span class="ins-bar-val">${value}</span><span class="ins-bar-n">${nf0.format(r.n)}</span></li>`;
   });
   return `<ul class="ins-bars ins-bars-n">${join(items)}</ul>`;
 }
@@ -132,36 +133,35 @@ function renderHistogram(s, offer) {
   const h = s.m2hist;
   if (!h) return TOO_FEW;
   const max = Math.max(...h.counts);
-  const per = OFFERS[offer].per;
+  const per = perOf(offer);
   const m2 = (v) => m2Text(v, offer);
   const pos = (v) => `${((v - h.lo) / (h.hi - h.lo)) * 100}%`;
   const cols = h.counts.map((c, i) => {
     const from = h.lo + i * h.step;
-    return `<span class="ins-hcol"${tipAttr(`CHF ${m2(from)}–${m2(from + h.step)}/m²${per}: ${nf0.format(c)} listings`)}><span class="ins-hbar" style="height:${(c / max) * 100}%"></span></span>`;
+    return `<span class="ins-hcol"${tipAttr(`CHF ${m2(from)}–${m2(from + h.step)}/m²${per}: ${t("{n} listings", { n: nf0.format(c) })}`)}><span class="ins-hbar" style="height:${(c / max) * 100}%"></span></span>`;
   });
-  const label = `Distribution of CHF per m²: median ${m2(h.median)}, half of listings between ${m2(h.q1)} and ${m2(h.q3)}`;
+  const label = t("Distribution of CHF per m²: median {m}, half of listings between {q1} and {q3}", { m: m2(h.median), q1: m2(h.q1), q3: m2(h.q3) });
   return `<div class="ins-hist" role="img" aria-label="${esc(label)}">
       <span class="ins-iqr" style="left:${pos(h.q1)};width:calc(${pos(h.q3)} - ${pos(h.q1)})"></span>
       ${join(cols)}
-      <span class="ins-median" style="left:${pos(h.median)}"><span>median ${m2(h.median)}</span></span>
+      <span class="ins-median" style="left:${pos(h.median)}"><span>${t("median {v}", { v: m2(h.median) })}</span></span>
     </div>
     <div class="ins-hist-axis"><span>${m2(h.lo)}</span><span>CHF/m²${per}</span><span>${m2(h.hi)}</span></div>
-    ${hint(`Shaded: the middle half of listings, ${m2(h.q1)}–${m2(h.q3)}.`)}`;
+    ${hint(t("Shaded: the middle half of listings, {q1}–{q3}.", { q1: m2(h.q1), q3: m2(h.q3) }))}`;
 }
 
 function renderColumn(offer, s) {
-  const o = OFFERS[offer];
-  const link = `<a class="hint" href="${offerHref(offer)}">See the ${esc(o.noun)} →</a>`;
+  const link = `<a class="hint" href="${offerHref(offer)}">${esc(offerText(offer, "seeAll"))} →</a>`;
   return section(
     offer,
     titleOf(offer),
     link,
     `${renderKpis(s, offer)}
-    <h3>How listings price against the model</h3>
+    <h3>${t("How listings price against the model")}</h3>
     ${renderVerdicts(s)}
-    <h3>Median ${o.buy ? "price" : "rent"} by size <span class="ins-h3-n">listings</span></h3>
+    <h3>${offerText(offer, "medianBySize")} <span class="ins-h3-n">${t("listings")}</span></h3>
     ${renderRooms(s, offer)}
-    <h3>Price per m²</h3>
+    <h3>${t("Price per m²")}</h3>
     ${renderHistogram(s, offer)}`,
     "ins-col",
   );
@@ -172,9 +172,11 @@ function renderHero(rent, buy) {
   const years = yearsOfRent(rent.m2price, buy.m2price);
   if (!isNum(years)) return "";
   return `<div class="ins-hero">
-    <div><span class="ins-hero-num">${nf0.format(years)}</span><span class="ins-hero-unit">years of rent</span></div>
-    <p>is what a flat costs to buy, at the median: CHF ${nf0.format(buy.m2price)}/m² for sale against CHF ${nf1.format(rent.m2price)}/m² a month to rent.
-    That is a gross rental yield of about <b>${pct1(100 / years)}</b>, before costs, taxes and vacancy.</p>
+    <div><span class="ins-hero-num">${nf0.format(years)}</span><span class="ins-hero-unit">${t("years of rent")}</span></div>
+    <p>${t(
+      "is what a flat costs to buy, at the median: CHF {buy}/m² for sale against CHF {rent}/m² a month to rent. That is a gross rental yield of about <b>{y}</b>, before costs, taxes and vacancy.",
+      { buy: nf0.format(buy.m2price), rent: nf1.format(rent.m2price), y: pct1(100 / years) },
+    )}</p>
   </div>`;
 }
 
@@ -183,17 +185,19 @@ function renderAreaTable(rows) {
   const max = Math.max(...rows.map((r) => r.years));
   return (
     table({
-      caption: "Years of rent to buy, by quarter",
+      caption: t("Years of rent to buy, by quarter"),
       head: [
-        th("Quarter"),
-        th("Years of rent", { cls: "num" }),
-        th("", { sr: "bar" }),
-        th("Gross yield", { cls: "num" }),
-        th("Rent CHF/m²/mo", { cls: "num ins-sec" }),
-        th("Sale CHF/m²", { cls: "num ins-sec" }),
+        th(t("Quarter")),
+        th(t("Years of rent"), { cls: "num" }),
+        th("", { sr: t("bar") }),
+        th(t("Gross yield"), { cls: "num" }),
+        th(t("Rent CHF/m²/mo"), { cls: "num ins-sec" }),
+        th(t("Sale CHF/m²"), { cls: "num ins-sec" }),
       ],
       rows: rows.map(
-        (r) => `<tr${tipAttr(`${r.area}: ${nf1.format(r.years)} years of rent · yield ${pct1(r.yieldPct)} · ${r.rent.n} rentals, ${r.buy.n} sales`)}>
+        (r) => `<tr${tipAttr(
+          `${r.area}: ${t("{v} years of rent · yield {y} · {r} rentals, {b} sales", { v: nf1.format(r.years), y: pct1(r.yieldPct), r: r.rent.n, b: r.buy.n })}`,
+        )}>
         <th scope="row">${esc(r.area)}</th>
         <td class="num"><b>${nf1.format(r.years)}</b></td>
         <td class="ins-cell-bar">${bar(r.years / max)}</td>
@@ -203,12 +207,12 @@ function renderAreaTable(rows) {
       </tr>`,
       ),
     }) +
-    hint(`Medians per quarter with at least ${MIN_AREA_N} rentals and ${MIN_AREA_N} sales. Fewer years of rent = cheaper to buy relative to renting.`)
+    hint(t("Medians per quarter with at least {n} rentals and {n} sales. Fewer years of rent = cheaper to buy relative to renting.", { n: MIN_AREA_N }))
   );
 }
 
 const renderRentVsBuy = (rent, buy) =>
-  section("rvb", "Rent or buy?", asideHint("price-to-rent by quarter"), renderHero(rent, buy) + renderAreaTable(rentVsBuy(rent, buy)), "ins-rvb");
+  section("rvb", t("Rent or buy?"), asideHint(t("price-to-rent by quarter")), renderHero(rent, buy) + renderAreaTable(rentVsBuy(rent, buy)), "ins-rvb");
 
 /* ---------- prices by area ---------- */
 function renderAreaPrices(s) {
@@ -219,31 +223,34 @@ function renderAreaPrices(s) {
     const x = r[o];
     return x
       ? `<td class="num ins-sec">${nf0.format(x.n)}</td><td class="num"><b>${shortPrice(x.price, o)}</b></td><td class="num">${m2Text(x.m2price, o)}</td>`
-      : `<td class="num ins-sec">–</td><td class="num ins-sec" colspan="2">too few</td>`;
+      : `<td class="num ins-sec">–</td><td class="num ins-sec" colspan="2">${t("too few")}</td>`;
   };
   const tip = (r) =>
     `${r.area}: ` +
     offers
       .filter((o) => r[o])
-      .map((o) => `${wordOf(o)} ${nf0.format(r[o].n)} listings, median ${priceText(r[o].price, o)}${OFFERS[o].per}, CHF ${m2Text(r[o].m2price, o)}/m²${OFFERS[o].per}`)
+      .map(
+        (o) =>
+          `${wordOf(o)} ${t("{n} listings", { n: nf0.format(r[o].n) })}, ${t("median {v}", { v: priceText(r[o].price, o) + perOf(o) })}, CHF ${m2Text(r[o].m2price, o)}/m²${perOf(o)}`,
+      )
       .join(" · ");
   return section(
     "areas",
-    "Prices by area",
-    asideHint("median of the listings now online"),
+    t("Prices by area"),
+    asideHint(t("median of the listings now online")),
     table({
       cls: "ins-areas",
-      caption: "Listings and median prices by quarter or municipality",
+      caption: t("Listings and median prices by quarter or municipality"),
       head: [
-        th("Area"),
+        th(t("Area")),
         ...offers.flatMap((o) => [
-          th(OFFERS[o].buy ? "Sales" : "Rentals", { cls: "num ins-sec" }),
-          th(OFFERS[o].buy ? "Price" : "Rent / mo", { cls: "num" }),
-          th(`CHF/m²${OFFERS[o].per}`, { cls: "num" }),
+          th(offerText(o, "plural"), { cls: "num ins-sec" }),
+          th(offerText(o, "priceColumn"), { cls: "num" }),
+          th(`CHF/m²${perOf(o)}`, { cls: "num" }),
         ]),
       ],
       rows: rows.map((r) => `<tr${tipAttr(tip(r))}><th scope="row">${esc(r.area)}</th>${join(offers.map((o) => cells(r, o)))}</tr>`),
-    }) + hint(`Quarters of Lugano and nearby municipalities with at least ${MIN_AREA_N} listings of a kind. Tax by municipality is below.`),
+    }) + hint(t("Quarters of Lugano and nearby municipalities with at least {n} listings of a kind. Tax by municipality is below.", { n: MIN_AREA_N })),
   );
 }
 
@@ -259,22 +266,27 @@ function renderPremiums(cards) {
   rows.sort((a, b) => (value(first, b) ?? -Infinity) - (value(first, a) ?? -Infinity));
   const maxAbs = Math.max(...rows.flatMap((p) => offers.map((o) => Math.abs(value(o, p) ?? 0))));
   const card = cards[first];
+  const labelOf = (p) => (p.id === "high" && isNum(card?.high_floor) ? t("Floor {n}+", { n: card.high_floor }) : t(premiumLabel(p, card)));
   const cells = (p) =>
     offers.map((o) => {
       const v = value(o, p);
-      return `<td class="ins-cell-div"${tipAttr(`${premiumLabel(p, card)}, ${wordOf(o)}: ${signedPct(v)} on the price`)}>${divBar(v, maxAbs)}</td><td class="num"><b>${signedPct(v)}</b></td>`;
+      return `<td class="ins-cell-div"${tipAttr(`${labelOf(p)}, ${wordOf(o)}: ${t("{v} on the price", { v: signedPct(v) })}`)}>${divBar(v, maxAbs)}</td><td class="num"><b>${signedPct(v)}</b></td>`;
     });
   return section(
     "prem",
-    "What adds value",
-    asideHint("model premium on the price, everything else equal"),
+    t("What adds value"),
+    asideHint(t("model premium on the price, everything else equal")),
     table({
       cls: "ins-prem",
-      caption: "Price premium per feature, from the pricing model",
-      head: [th("Feature"), ...offers.map((o) => th(titleOf(o), { cls: "ins-th-center", span: 2 }))],
-      rows: rows.map((p) => `<tr><th scope="row">${esc(premiumLabel(p, card))}</th>${join(cells(p))}</tr>`),
+      caption: t("Price premium per feature, from the pricing model"),
+      head: [th(t("Feature")), ...offers.map((o) => th(titleOf(o), { cls: "ins-th-center", span: 2 }))],
+      rows: rows.map((p) => `<tr><th scope="row">${esc(labelOf(p))}</th>${join(cells(p))}</tr>`),
     }) +
-      hint("From the hedonic model behind the fair prices: the same flat (size, rooms, place, age) with and without the feature. Ads are not always complete, so small effects are noisy."),
+      hint(
+        t(
+          "From the hedonic model behind the fair prices: the same flat (size, rooms, place, age) with and without the feature. Ads are not always complete, so small effects are noisy.",
+        ),
+      ),
   );
 }
 
@@ -287,29 +299,29 @@ function renderBandTable(caption, s, key) {
   const cells = (i) =>
     offers.map((o) => {
       const b = s[o][key][i];
-      const what = isNum(b.m2price) ? `median CHF ${m2Text(b.m2price, o)}/m²${OFFERS[o].per}` : "too few listings";
-      return `<td class="ins-cell-bar"${tipAttr(`${b.label}, ${wordOf(o)}: ${what} · ${nf0.format(b.n)} listings`)}>${isNum(b.m2price) ? bar(b.m2price / max[o]) : ""}</td><td class="num">${m2Text(b.m2price, o)}</td>`;
+      const what = isNum(b.m2price) ? t("median {v}", { v: `CHF ${m2Text(b.m2price, o)}/m²${perOf(o)}` }) : t("too few listings");
+      return `<td class="ins-cell-bar"${tipAttr(`${t(b.label)}, ${wordOf(o)}: ${what} · ${t("{n} listings", { n: nf0.format(b.n) })}`)}>${isNum(b.m2price) ? bar(b.m2price / max[o]) : ""}</td><td class="num">${m2Text(b.m2price, o)}</td>`;
     });
   return `<div class="ins-loc"><h3>${esc(caption)}</h3>${table({
     cls: "ins-bands",
-    caption: `${caption}: median CHF per m²`,
-    head: [th("Distance"), ...offers.map((o) => th(`${titleOf(o)} CHF/m²${OFFERS[o].per}`, { cls: "ins-th-center", span: 2 }))],
-    rows: s[offers[0]][key].map((b, i) => `<tr><th scope="row">${esc(b.label)}</th>${join(cells(i))}</tr>`),
+    caption: `${caption}: ${t("median CHF per m²")}`,
+    head: [th(t("Distance")), ...offers.map((o) => th(`${titleOf(o)} CHF/m²${perOf(o)}`, { cls: "ins-th-center", span: 2 }))],
+    rows: s[offers[0]][key].map((b, i) => `<tr><th scope="row">${esc(t(b.label))}</th>${join(cells(i))}</tr>`),
   })}</div>`;
 }
 
 function renderLocation(s) {
-  const tables = renderBandTable("Distance to the lake", s, "lake") + renderBandTable("Distance to Lugano centre", s, "center");
-  return tables ? section("loc", "Location", asideHint("median price per m² by distance"), `<div class="ins-loc-grid">${tables}</div>`) : "";
+  const tables = renderBandTable(t("Distance to the lake"), s, "lake") + renderBandTable(t("Distance to Lugano centre"), s, "center");
+  return tables ? section("loc", t("Location"), asideHint(t("median price per m² by distance")), `<div class="ins-loc-grid">${tables}</div>`) : "";
 }
 
 /* ---------- tax ---------- */
 /** "single, taxable income CHF 120'000, wealth CHF 200'000" (empty when unknown). */
 const profileText = (p = {}) =>
   [
-    p.filing,
-    isNum(p.taxable_income) && `taxable income CHF ${nf0.format(p.taxable_income)}`,
-    isNum(p.taxable_wealth) && `wealth CHF ${nf0.format(p.taxable_wealth)}`,
+    p.filing && t(p.filing),
+    isNum(p.taxable_income) && t("taxable income CHF {n}", { n: nf0.format(p.taxable_income) }),
+    isNum(p.taxable_wealth) && t("wealth CHF {n}", { n: nf0.format(p.taxable_wealth) }),
   ]
     .filter(Boolean)
     .join(", ");
@@ -317,34 +329,41 @@ const profileText = (p = {}) =>
 function renderTax(datas) {
   const rows = taxByMunicipality(datas);
   if (rows.length < 2) return "";
-  const ref = rows.find((r) => r.delta === 0)?.name || "the reference municipality";
+  const ref = rows.find((r) => r.delta === 0)?.name || t("the reference municipality");
   const maxAbs = Math.max(...rows.map((r) => Math.abs(r.delta)));
   const who = profileText(datas.find((d) => d?.defaults?.tax_profile)?.defaults.tax_profile);
   const row = (r) => {
     const mult = isNum(r.multiplier) ? `${nf0.format(r.multiplier * 100)}%` : "–";
-    return `<tr${tipAttr(`${r.name}: ${signedChf(r.delta)} a month vs ${ref} · tax multiplier ${mult} · ${nf0.format(r.listings)} listings`)}>
+    const tip = t("{name}: {d} a month vs {ref} · tax multiplier {m} · {n} listings", {
+      name: r.name,
+      d: signedChf(r.delta),
+      ref,
+      m: mult,
+      n: nf0.format(r.listings),
+    });
+    return `<tr${tipAttr(tip)}>
       <th scope="row">${esc(r.name)}</th>
       <td class="ins-cell-div">${divBar(r.delta, maxAbs, { neg: "ins-bar-save", pos: "ins-bar-cost" })}</td>
-      <td class="num"><b>${r.delta === 0 ? "reference" : `${signedChf(r.delta)}/mo`}</b></td>
+      <td class="num"><b>${r.delta === 0 ? t("reference") : `${signedChf(r.delta)}${t("/mo")}`}</b></td>
       <td class="num ins-sec">${nf0.format(r.listings)}</td>
     </tr>`;
   };
   return section(
     "tax",
-    "Where tax is lower",
-    asideHint(`income + wealth tax a month vs ${ref}`),
+    t("Where tax is lower"),
+    asideHint(t("income + wealth tax a month vs {ref}", { ref })),
     table({
       cls: "ins-tax",
-      caption: "Monthly tax difference by municipality",
-      head: [th("Municipality"), th("", { sr: "bar" }), th("Tax Δ", { cls: "num" }), th("Listings", { cls: "num ins-sec" })],
+      caption: t("Monthly tax difference by municipality"),
+      head: [th(t("Municipality")), th("", { sr: t("bar") }), th(t("Tax Δ"), { cls: "num" }), th(t("Listings"), { cls: "num ins-sec" })],
       rows: rows.map(row),
-    }) + hint(`Default profile${who ? ` (${esc(who)})` : ""}. Set your own on the Rent or Buy page: the deals there use it.`),
+    }) + hint(`${t("Default profile")}${who ? ` (${esc(who)})` : ""}. ${t("Set your own on the Rent or Buy page: the deals there use it.")}`),
   );
 }
 
 /* ---------- our database ---------- */
-const dateText = (iso) => (iso ? new Date(iso).toLocaleDateString("de-CH", { dateStyle: "medium" }) : "–");
-const daysText = (v) => (isNum(v) ? `${(v < 10 ? nf1 : nf0).format(v)} d` : "–");
+const dateText = (iso) => fmtDate(iso) || "–";
+const daysText = (v) => (isNum(v) ? t("{n} d", { n: (v < 10 ? nf1 : nf0).format(v) }) : "–");
 const countText = (v) => (isNum(v) ? nf0.format(v) : "–");
 /** Secondary detail after a figure, muted; `opt` ones are dropped on phones. */
 const detail = (text, opt = true) => ` <span class="ins-db-muted${opt ? " ins-db-opt" : ""}">${text}</span>`;
@@ -353,31 +372,35 @@ const detail = (text, opt = true) => ` <span class="ins-db-muted${opt ? " ins-db
 function databaseRows(portals) {
   const portalCell = (name) => (d) => {
     const p = (d.portals || []).find((x) => x.portal === name);
-    return p ? nf0.format(p.n) + detail(`· ${nf0.format(p.active)} online`) : "–";
+    return p ? nf0.format(p.n) + detail(`· ${t("{n} online", { n: nf0.format(p.active) })}`) : "–";
   };
-  const cut = (d) => (isNum(d.cut_share) ? pct1(d.cut_share) + (isNum(d.cut_median_pct) ? detail(`· median ${signedPct(d.cut_median_pct)}`) : "") : "–");
+  const cut = (d) => (isNum(d.cut_share) ? pct1(d.cut_share) + (isNum(d.cut_median_pct) ? detail(`· ${t("median {v}", { v: signedPct(d.cut_median_pct) })}`) : "") : "–");
   return [
-    ["Ads seen", (d) => `<b>${countText(d.n)}</b>`, "Every distinct ad ever found, online or not. The same flat on two portals counts once."],
-    ["Online now", (d) => countText(d.active), "Found by the latest scrape of its search."],
-    ["Gone", (d) => countText(d.gone), "No longer found: let or sold, withdrawn, or dropped out of the search."],
-    ["Tracked since", (d) => dateText(d.since), "First time an ad of this kind was found."],
-    ["Sightings", (d) => countText(d.sightings), "Times an ad was found, over all scrapes: each one stores its price."],
-    ...portals.map((name) => [`On ${name}`, portalCell(name), `Ads found on ${name} (also those merged with another portal's copy).`]),
-    ["On 2+ portals", (d) => countText(d.multi_portal), "Same flat advertised on more than one portal, merged into one ad."],
-    ["New, last 7 days", (d) => countText(d.added_7d), "First found in the 7 days before the latest scrape."],
-    ["Gone, last 7 days", (d) => countText(d.gone_7d), "Last found in the 7 days before the latest scrape."],
-    ["Median days online", (d) => daysText(d.days_online_median), "Ads that appeared after tracking started and are gone now: days between first and last sighting."],
-    ["Median age, online ads", (d) => daysText(d.active_age_median), "Days since we first found the ads still online."],
-    ["Price changed", (d) => (isNum(d.changed_share) ? pct1(d.changed_share) : "–"), "Share of ads seen at least twice whose price moved."],
-    ["Price cut", cut, "Share of ads seen at least twice now cheaper than when first found, and the median cut."],
+    [t("Ads seen"), (d) => `<b>${countText(d.n)}</b>`, t("Every distinct ad ever found, online or not. The same flat on two portals counts once.")],
+    [t("Online now"), (d) => countText(d.active), t("Found by the latest scrape of its search.")],
+    [t("Gone"), (d) => countText(d.gone), t("No longer found: let or sold, withdrawn, or dropped out of the search.")],
+    [t("Tracked since"), (d) => dateText(d.since), t("First time an ad of this kind was found.")],
+    [t("Sightings"), (d) => countText(d.sightings), t("Times an ad was found, over all scrapes: each one stores its price.")],
+    ...portals.map((name) => [
+      t("On {portal}", { portal: name }),
+      portalCell(name),
+      t("Ads found on {portal} (also those merged with another portal's copy).", { portal: name }),
+    ]),
+    [t("On 2+ portals"), (d) => countText(d.multi_portal), t("Same flat advertised on more than one portal, merged into one ad.")],
+    [t("New, last 7 days"), (d) => countText(d.added_7d), t("First found in the 7 days before the latest scrape.")],
+    [t("Gone, last 7 days"), (d) => countText(d.gone_7d), t("Last found in the 7 days before the latest scrape.")],
+    [t("Median days online"), (d) => daysText(d.days_online_median), t("Ads that appeared after tracking started and are gone now: days between first and last sighting.")],
+    [t("Median age, online ads"), (d) => daysText(d.active_age_median), t("Days since we first found the ads still online.")],
+    [t("Price changed"), (d) => (isNum(d.changed_share) ? pct1(d.changed_share) : "–"), t("Share of ads seen at least twice whose price moved.")],
+    [t("Price cut"), cut, t("Share of ads seen at least twice now cheaper than when first found, and the median cut.")],
   ];
 }
 
 const renderDatabaseTable = (dbs, offers) =>
   table({
     cls: "ins-db",
-    caption: "Database figures by kind of listing",
-    head: [th("", { sr: "figure" }), ...offers.map((o) => th(titleOf(o), { cls: "num" }))],
+    caption: t("Database figures by kind of listing"),
+    head: [th("", { sr: t("figure") }), ...offers.map((o) => th(titleOf(o), { cls: "num" }))],
     rows: databaseRows(databasePortals(dbs)).map(
       ([label, cell, tip]) => `<tr${tipAttr(tip)}><th scope="row">${esc(label)}</th>${join(offers.map((o) => `<td class="num">${cell(dbs[o])}</td>`))}</tr>`,
     ),
@@ -394,27 +417,32 @@ function renderFlowTable(dbs, offers) {
   if (!weeks.length) return "";
   const cells = (offer, week, w) => {
     if (!w) return `<td class="num ins-db-muted" colspan="2">–</td>`;
-    if (w.first) return `<td class="num ins-db-muted" colspan="2"${tipAttr(`${titleOf(offer)}: tracking started this week, ${nf0.format(w.new)} ads found`)}>start · ${nf0.format(w.new)}</td>`;
-    return `<td class="ins-cell-div"${tipAttr(`${titleOf(offer)}, week of ${dateText(week)}: ${w.new} new, ${w.gone} gone`)}>${flowBars(w.gone, w.new, max)}</td>
+    if (w.first)
+      return `<td class="num ins-db-muted" colspan="2"${tipAttr(
+        `${titleOf(offer)}: ${t("tracking started this week, {n} ads found", { n: nf0.format(w.new) })}`,
+      )}>${t("start")} · ${nf0.format(w.new)}</td>`;
+    return `<td class="ins-cell-div"${tipAttr(`${titleOf(offer)}, ${t("week of {date}: {a} new, {g} gone", { date: dateText(week), a: w.new, g: w.gone })}`)}>${flowBars(w.gone, w.new, max)}</td>
       <td class="num">+${nf0.format(w.new)}${detail(`−${nf0.format(w.gone)}`, false)}</td>`;
   };
   return (
     table({
       cls: "ins-flow",
-      caption: "Ads found and gone per week",
-      head: [th("Week of"), ...offers.map((o) => th(titleOf(o), { span: 2 }))],
+      caption: t("Ads found and gone per week"),
+      head: [th(t("Week of")), ...offers.map((o) => th(titleOf(o), { span: 2 }))],
       rows: weeks.map((w) => `<tr><th scope="row">${dateText(w.week)}</th>${join(offers.map((o) => cells(o, w.week, w.by[o])))}</tr>`),
-    }) + hint("Bars: ads gone (left) and newly found (right) per week. The first week of each kind counts every ad already online.")
+    }) + hint(t("Bars: ads gone (left) and newly found (right) per week. The first week of each kind counts every ad already online."))
   );
 }
 
 /** "18 scrapes from … to … · 5 complete, 13 partial · …" */
 const runsText = (r = {}) =>
   [
-    `<b>${countText(r.n)}</b> scrapes from ${dateText(r.first)} to ${dateText(r.last)}`,
-    isNum(r.ok) && `${nf0.format(r.ok)} complete, ${nf0.format(r.partial || 0)} partial${r.failed ? `, ${nf0.format(r.failed)} failed` : ""}`,
-    isNum(r.minutes_median) && `median ${nf0.format(r.minutes_median)} min each`,
-    isNum(r.flagged_obs) && `${nf0.format(r.flagged_obs)} suspect readings set aside`,
+    t("<b>{n}</b> scrapes from {from} to {to}", { n: countText(r.n), from: dateText(r.first), to: dateText(r.last) }),
+    isNum(r.ok) &&
+      t("{ok} complete, {partial} partial", { ok: nf0.format(r.ok), partial: nf0.format(r.partial || 0) }) +
+        (r.failed ? `, ${t("{n} failed", { n: nf0.format(r.failed) })}` : ""),
+    isNum(r.minutes_median) && t("median {n} min each", { n: nf0.format(r.minutes_median) }),
+    isNum(r.flagged_obs) && t("{n} suspect readings set aside", { n: nf0.format(r.flagged_obs) }),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -426,8 +454,8 @@ function renderDatabase(dbs) {
   const runs = Object.values(dbs).find((d) => d?.runs)?.runs;
   return section(
     "db",
-    "Our database",
-    asideHint("every ad we have ever found"),
+    t("Our database"),
+    asideHint(t("every ad we have ever found")),
     `<p class="ins-db-runs">${runsText(runs)}</p>
     <div class="ins-cols ins-db-cols"><div>${renderDatabaseTable(dbs, offers)}</div><div>${renderFlowTable(dbs, offers)}</div></div>`,
   );
@@ -448,7 +476,7 @@ function render(data, lakes) {
     `<div class="ins-cols">${renderPremiums(cards)}${renderTax(offers.map((o) => data[o]))}</div>`,
     renderLocation(s),
     renderDatabase(Object.fromEntries(offers.map((o) => [o, data[o].stats?.database]))),
-    `<p class="hint ins-foot">Regular flats only (no takeovers, short stays or flagged ads). Verdicts use the default tax profile.</p>`,
+    `<p class="hint ins-foot">${t("Regular flats only (no takeovers, short stays or flagged ads). Verdicts use the default tax profile.")}</p>`,
   ]);
 }
 
@@ -473,7 +501,7 @@ function renderHeader(data) {
   $("#mode-switch a[data-page=estimate]").hidden = !Object.values(data).some((d) => d.estimator);
   const latest = Object.values(data).map((d) => d.generated_at).filter(Boolean).sort().pop();
   $("#meta").textContent = latest
-    ? `Updated ${new Date(latest).toLocaleString("de-CH", { dateStyle: "medium", timeStyle: "short" })}`
+    ? t("Updated {date}", { date: fmtDateTime(latest) })
     : "";
 }
 
@@ -486,12 +514,12 @@ async function loadAll() {
 }
 
 async function main() {
-  initThemeButton($("#theme"));
+  initPage();
   wireTooltip();
   const [data, fc] = await Promise.all([loadAll(), loadJson("municipalities.geojson").catch(() => null)]);
   if (!Object.keys(data).length) {
-    $("#meta").textContent = "No data";
-    $("#ins").innerHTML = `<p class="hint">No data could be loaded.</p>`;
+    $("#meta").textContent = t("No data");
+    $("#ins").innerHTML = `<p class="hint">${t("No data could be loaded.")}</p>`;
     return;
   }
   renderHeader(data);
@@ -500,5 +528,5 @@ async function main() {
 
 main().catch((e) => {
   console.error(e);
-  $("#ins").innerHTML = `<p class="hint">Could not build the overview: ${esc(e.message)}</p>`;
+  $("#ins").innerHTML = `<p class="hint">${esc(t("Could not build the overview: {error}", { error: e.message }))}</p>`;
 });

@@ -2,8 +2,26 @@ import { makeTaxCalculator, tablesUsable, multiplierPct } from "./tax.js";
 import { COMPONENTS, recompute } from "./score.js";
 import { VERDICTS, VERDICT_BY_ID, KINDS, GREAT_MIN_P, annotate, meetsVerdict, divergingBar, summarize, fairRange } from "./deal.js";
 import { OFFERS, offerFromSearch, offerHref } from "./offers.js";
-import { initThemeButton } from "./theme.js";
-import { $, isNum, nf0, nf1, chf, esc, safeUrl, PHONE_MQ, isPhone, osmMap, SETTINGS_KEY, readStore, writeStore } from "./ui.js";
+import { t, tc } from "./i18n.js";
+import {
+  $,
+  isNum,
+  nf0,
+  nf1,
+  chf,
+  esc,
+  safeUrl,
+  PHONE_MQ,
+  isPhone,
+  osmMap,
+  SETTINGS_KEY,
+  readStore,
+  writeStore,
+  initPage,
+  offerText,
+  fmtDateTime,
+  fmtDay,
+} from "./ui.js";
 import { parseHistory, hasPriceChange, changePoints, historyGeometry, historySvg, nearestIndex, pointInfo, stepIndex } from "./history.js";
 
 /* global L */
@@ -11,7 +29,11 @@ import { parseHistory, hasPriceChange, changePoints, historyGeometry, historySvg
 const OFFER = offerFromSearch(window.location.search);
 // Phones (ui.js PHONE_MQ): details in a bottom sheet, preview map, shorter list pages.
 const capStep = () => (isPhone() ? 50 : 500); // rows rendered per "Show more"
-const WEIGHT_LABELS = { value: "Value", tax: "Tax", price_drop: "Price drop", market_time: "Market time", yield: "Yield" };
+const WEIGHT_LABELS = { value: t("Value"), tax: t("Tax"), price_drop: t("Price drop"), market_time: t("Market time"), yield: t("Yield") };
+/** A text of this offer type (offers.js OFFER.text[key]) in the page language. */
+const ot = (key, vars) => offerText(OFFER.id, key, vars);
+const PER = ot("per"); // "/mo" for rents, "" for sales
+const PRICE = ot("price");
 // Components with a weight slider for this offer type (yield exists for sales only).
 const MODE_COMPONENTS = OFFER.components;
 
@@ -40,12 +62,8 @@ const signed = (v, digits = 0, suffix = "") => {
 };
 const m2Rate = (v) => (OFFER.m2Digits ? nf1 : nf0).format(v); // CHF/m²: per month (rent) or total (buy)
 const signClass = (v) => (isNum(v) && Math.abs(v) >= 0.5 ? (v < 0 ? "neg" : "pos") : "");
-const fmtDate = (iso) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-};
 const placeLabel = (l) => [l.municipality || l.locality, l.area && l.area !== l.municipality ? l.area : null].filter(Boolean).join(" · ") || "–";
-const muniName = (l) => l.municipality || l.locality || "Unknown";
+const muniName = (l) => l.municipality || l.locality || t("Unknown");
 const lowConf = (l) => l.model_confidence === "low";
 
 /* ---------- verdict presentation ---------- */
@@ -58,22 +76,22 @@ const savingOf = (l) => (isNum(l.saving_adj) ? l.saving_adj : l.saving);
 function fairPm(l, fmt = chf) {
   // half-width of the model range fair * exp(+-sigma), shown as "± CHF"
   const r = fairRange(l);
-  return r ? `<span class="pm" title="Model range CHF ${chf(r.lo)}–${chf(r.hi)}">±${fmt((r.hi - r.lo) / 2)}</span>` : "";
+  return r ? `<span class="pm" title="${esc(t("Model range CHF {lo}–{hi}", { lo: chf(r.lo), hi: chf(r.hi) }))}">±${fmt((r.hi - r.lo) / 2)}</span>` : "";
 }
 function kindBadge(l) {
   const k = KINDS[l.listing_kind];
-  return k ? `<span class="kind" title="${esc(k.title)}">${k.label}</span>` : "";
+  return k ? `<span class="kind" title="${esc(t(k.title))}">${esc(t(k.label))}</span>` : "";
 }
-const compsText = (l) => (isNum(l.n_comps) && l.n_comps > 0 && l.fair_method === "blend" ? `${l.n_comps} comps` : null);
-const EST_TITLE = "Low model confidence: few comparable flats or missing size, so the fair rent is a rough estimate";
-const estMark = (l) => (lowConf(l) ? `<abbr class="est" title="${EST_TITLE}" aria-label="estimate">≈</abbr>` : "");
-const suspFlag = `<span class="flag" title="Implausible data (e.g. price far below market). Not scored.">⚠ Too good to be true?</span>`;
+const compsText = (l) => (isNum(l.n_comps) && l.n_comps > 0 && l.fair_method === "blend" ? t("{n} comps", { n: l.n_comps }) : null);
+const EST_TITLE = ot("lowConfidence");
+const estMark = (l) => (lowConf(l) ? `<abbr class="est" title="${EST_TITLE}" aria-label="${t("estimate")}">≈</abbr>` : "");
+const suspFlag = `<span class="flag" title="${t("Implausible data (e.g. price far below market). Not scored.")}">⚠ ${t("Too good to be true?")}</span>`;
 // data_suspect: the portal served values that look manipulated (flatprice/quality.py) and
 // there is no trusted copy to fall back on. Such rows are also `suspicious` (not scored).
-const DATA_TITLE = "The portal served values that look manipulated (anti-bot perturbation) and no trusted copy was found. Not scored.";
-const dataFlag = `<span class="flag" title="${DATA_TITLE}">⚠ data may be wrong</span>`;
+const DATA_TITLE = t("The portal served values that look manipulated (anti-bot perturbation) and no trusted copy was found. Not scored.");
+const dataFlag = `<span class="flag" title="${DATA_TITLE}">⚠ ${t("data may be wrong")}</span>`;
 const flagOf = (l) => (l.data_suspect ? dataFlag : suspFlag);
-const MANIP = "price looks manipulated";
+const MANIP = t("price looks manipulated");
 
 /* ---------- portals (cross-portal duplicates, see flatprice/dedup.py) ---------- */
 // Every ad of the flat: l.sources from data.json, or the listing itself (older builds).
@@ -102,7 +120,7 @@ function sourceBadges(l) {
       const url = safeUrl(s.url);
       const p = portalName(s.portal);
       const isCheap = cheap && p === cheap.portal && s.price === cheap.rent;
-      const title = `Open the ad on ${p}${isNum(s.price) ? ` · CHF ${chf(s.price)}${OFFER.per}` : ""}${isCheap ? ` · cheapest (−CHF ${chf(cheap.saving)})` : ""}${s.flag ? ` · ${MANIP}` : ""}`;
+      const title = `${t("Open the ad on {portal}", { portal: p })}${isNum(s.price) ? ` · CHF ${chf(s.price)}${PER}` : ""}${isCheap ? ` · ${t("cheapest (−CHF {n})", { n: chf(cheap.saving) })}` : ""}${s.flag ? ` · ${MANIP}` : ""}`;
       const cls = `src src-${esc(p.replace(/[^a-z0-9]/g, ""))}${isCheap ? " cheap" : ""}`;
       const label = `${esc(p)}${isCheap ? " ↓" : ""}`;
       return url ? `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(title)}">${label}</a>` : `<span class="${cls}" title="${esc(title)}">${label}</span>`;
@@ -112,17 +130,17 @@ function sourceBadges(l) {
 
 function badge(l) {
   // the verdict of a row with possibly manipulated rooms/m² would be meaningless
-  if (l.data_suspect) return `<span class="badge v-none" title="${DATA_TITLE}">Unverified</span>`;
+  if (l.data_suspect) return `<span class="badge v-none" title="${DATA_TITLE}">${t("Unverified")}</span>`;
   const v = l.verdict ? VERDICT_BY_ID[l.verdict] : null;
-  return v ? `<span class="badge v-${v.id}">${v.label}</span>` : `<span class="badge v-none">No estimate</span>`;
+  return v ? `<span class="badge v-${v.id}">${tc("verdict", v.label)}</span>` : `<span class="badge v-none">${t("No estimate")}</span>`;
 }
 function savingText(l, { year = false, fmt = chf } = {}) {
-  if (l.data_suspect) return { amt: "–", sub: "data may be wrong" };
+  if (l.data_suspect) return { amt: "–", sub: t("data may be wrong") };
   const s = savingOf(l);
-  if (!isNum(s)) return { amt: "–", sub: `no ${OFFER.fairLabel} estimate` };
-  const yr = year && OFFER.per ? ` · CHF ${chf(Math.abs(s) * 12)}/yr` : "";
-  if (Math.abs(s) < 0.5) return { amt: "CHF 0", sub: `${OFFER.per} at ${OFFER.fairLabel}` + yr };
-  return { amt: `CHF ${fmt(Math.abs(s))}`, sub: `${OFFER.per} ${s > 0 ? "below fair" : "above fair"}` + yr };
+  if (!isNum(s)) return { amt: "–", sub: ot("noEstimate") };
+  const yr = year && !OFFER.buy ? ` · CHF ${chf(Math.abs(s) * 12)}${t("/yr")}` : "";
+  if (Math.abs(s) < 0.5) return { amt: "CHF 0", sub: ot("atFair") + yr };
+  return { amt: `CHF ${fmt(Math.abs(s))}`, sub: `${PER} ${t(s > 0 ? "below fair" : "above fair")}` + yr };
 }
 function savingTitle(l) {
   const s = savingOf(l);
@@ -130,12 +148,10 @@ function savingTitle(l) {
   const raw = l.saving;
   const r = fairRange(l);
   return [
-    OFFER.buy
-      ? `Likely saving CHF ${chf(Math.abs(s))} ${s >= 0 ? "below" : "above"} the fair price, shrunk for model uncertainty`
-      : `Likely saving CHF ${chf(Math.abs(s))}/mo ${s >= 0 ? "below" : "above"} fair rent (CHF ${chf(Math.abs(s) * 12)}/yr, incl. your tax Δ), shrunk for model uncertainty`,
-    isNum(raw) ? `Raw: CHF ${chf(Math.abs(raw))}${OFFER.per} ${raw >= 0 ? "below" : "above"} the ${OFFER.fairLabel} point estimate` : null,
-    r ? `${OFFER.fairLabel[0].toUpperCase()}${OFFER.fairLabel.slice(1)} model range: CHF ${chf(r.lo)}–${chf(r.hi)}` : null,
-    compsText(l) ? `Based on the model + ${l.n_comps} comparable listings` : "Based on the hedonic model only",
+    ot(s >= 0 ? "likelyBelow" : "likelyAbove", { n: chf(Math.abs(s)), y: chf(Math.abs(s) * 12) }),
+    isNum(raw) ? ot("raw", { n: chf(Math.abs(raw)), dir: t(raw >= 0 ? "below" : "above") }) : null,
+    r ? ot("modelRange", { lo: chf(r.lo), hi: chf(r.hi) }) : null,
+    compsText(l) ? t("Based on the model + {n} comparable listings", { n: l.n_comps }) : t("Based on the hedonic model only"),
   ]
     .filter(Boolean)
     .join("\n");
@@ -143,7 +159,7 @@ function savingTitle(l) {
 function dealBar(l) {
   const g = divergingBar(l.deal_pct_adj_eff);
   if (!g) return `<span class="dbar" aria-hidden="true"><span class="mid"></span></span>`;
-  const label = `${nf0.format(Math.abs(l.deal_pct_adj_eff))}% ${l.deal_pct_adj_eff < 0 ? "below" : "above"} ${OFFER.fairLabel}`;
+  const label = ot(l.deal_pct_adj_eff < 0 ? "pctBelow" : "pctAbove", { p: nf0.format(Math.abs(l.deal_pct_adj_eff)) });
   return (
     `<span class="dbar" role="img" aria-label="${label}" title="${label}">` +
     `<span class="fill v-${l.verdict} ${g.side}${g.clamped ? " clamped" : ""}" style="left:${g.left}%;width:${g.width}%"></span>` +
@@ -151,8 +167,8 @@ function dealBar(l) {
   );
 }
 function scoreRing(l) {
-  if (l.suspicious || !isNum(l.score)) return `<span class="score-ring none" title="Not scored"><span>–</span></span>`;
-  return `<span class="score-ring" style="--p:${l.score}" title="Deal score ${nf1.format(l.score)} / 100"><span>${nf0.format(l.score)}</span></span>`;
+  if (l.suspicious || !isNum(l.score)) return `<span class="score-ring none" title="${t("Not scored")}"><span>–</span></span>`;
+  return `<span class="score-ring" style="--p:${l.score}" title="${t("Deal score {s} / 100", { s: nf1.format(l.score) })}"><span>${nf0.format(l.score)}</span></span>`;
 }
 const HOUSE_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
@@ -165,11 +181,11 @@ function photo(l, cls, extra = "") {
 document.addEventListener(
   "error",
   (e) => {
-    const t = e.target;
-    if (t instanceof HTMLImageElement && t.parentElement?.classList.contains("ph")) {
-      t.parentElement.classList.add("empty");
-      t.insertAdjacentHTML("beforebegin", HOUSE_SVG);
-      t.remove();
+    const img = e.target;
+    if (img instanceof HTMLImageElement && img.parentElement?.classList.contains("ph")) {
+      img.parentElement.classList.add("empty");
+      img.insertAdjacentHTML("beforebegin", HOUSE_SVG);
+      img.remove();
     }
   },
   true,
@@ -243,7 +259,7 @@ function rescore() {
   const taxInPrice = state.data.scoring?.tax_in_price !== false;
   recompute(state.listings, state.weights, useDefaultTax ? { tau2, taxInPrice } : { taxDelta: state.calc.delta, tau2, taxInPrice });
   annotate(state.listings); // verdict + saving follow effective rent
-  $("#tax-note").textContent = tablesOk ? OFFER.taxNote : "Tax tables unavailable in this build — showing precomputed tax deltas only.";
+  $("#tax-note").textContent = (tablesOk ? ot("taxNote") : t("Tax tables unavailable in this build — showing precomputed tax deltas only."));
 }
 
 /* ---------- filters ---------- */
@@ -280,7 +296,7 @@ function passes(l, f) {
 
 /* ---------- filter bar: verdict counts, active-filter chips, panel ---------- */
 const VERDICT_OPTS = ["", "great", "good", "fair", "pricey"];
-const VERDICT_CHIP = { great: "Great deals", good: "Good deals or better", fair: "Fair or better", pricey: "No overpriced" };
+const VERDICT_CHIP = { great: t("Great deals"), good: t("Good deals or better"), fair: t("Fair or better"), pricey: t("No overpriced") };
 /** Listings each verdict option would show, given every other filter (and the map view). */
 function verdictCounts(f, bounds) {
   const n = Object.fromEntries(VERDICT_OPTS.map((v) => [v, 0]));
@@ -298,22 +314,27 @@ function compactPrice(v) {
 /** [{id, label}] of the filters that differ from their defaults (the search box excluded). */
 function activeFilters(f) {
   const out = [];
-  const pl = OFFER.priceLabel;
-  if (f.price_min != null && f.price_max != null) out.push({ id: "price", label: `${pl} ${compactPrice(f.price_min)}–${compactPrice(f.price_max)}` });
-  else if (f.price_min != null) out.push({ id: "price", label: `${pl} ≥ ${compactPrice(f.price_min)}` });
-  else if (f.price_max != null) out.push({ id: "price", label: `${pl} ≤ ${compactPrice(f.price_max)}` });
-  if (f.rooms_min != null) out.push({ id: "rooms_min", label: `${f.rooms_min}+ rooms` });
+  if (f.price_min != null && f.price_max != null) out.push({ id: "price", label: `${PRICE} ${compactPrice(f.price_min)}–${compactPrice(f.price_max)}` });
+  else if (f.price_min != null) out.push({ id: "price", label: `${PRICE} ≥ ${compactPrice(f.price_min)}` });
+  else if (f.price_max != null) out.push({ id: "price", label: `${PRICE} ≤ ${compactPrice(f.price_max)}` });
+  if (f.rooms_min != null) out.push({ id: "rooms_min", label: t("{n}+ rooms", { n: f.rooms_min }) });
   if (f.m2_min != null) out.push({ id: "m2_min", label: `≥ ${chf(f.m2_min)} m²` });
-  if (!OFFER.buy && f.furnished === "yes") out.push({ id: "furnished", label: "Furnished" });
-  if (!OFFER.buy && f.furnished === "no") out.push({ id: "furnished", label: "Unfurnished" });
-  if (!f.hide_suspicious) out.push({ id: "hide_suspicious", label: "Incl. suspicious" });
-  if (f.in_view) out.push({ id: "in_view", label: "In map view" });
-  for (const p of [...state.excludedPortals].sort()) out.push({ id: "portal:" + p, label: `No ${p}` });
+  if (!OFFER.buy && f.furnished === "yes") out.push({ id: "furnished", label: t("Furnished") });
+  if (!OFFER.buy && f.furnished === "no") out.push({ id: "furnished", label: t("Unfurnished") });
+  if (!f.hide_suspicious) out.push({ id: "hide_suspicious", label: t("Incl. suspicious") });
+  if (f.in_view) out.push({ id: "in_view", label: t("In map view") });
+  for (const p of [...state.excludedPortals].sort()) out.push({ id: "portal:" + p, label: t("No {portal}", { portal: p }) });
   const allMunis = state.muniNames || [];
   const ex = state.excludedMunis.size;
   if (ex) {
     const kept = allMunis.filter((n) => !state.excludedMunis.has(n));
-    const label = !kept.length ? "No municipality" : kept.length <= 2 ? kept.join(", ") : ex <= 2 ? `Not ${[...state.excludedMunis].join(", ")}` : `${kept.length} of ${allMunis.length} municipalities`;
+    const label = !kept.length
+      ? t("No municipality")
+      : kept.length <= 2
+        ? kept.join(", ")
+        : ex <= 2
+          ? t("Not {names}", { names: [...state.excludedMunis].join(", ") })
+          : t("{k} of {n} municipalities", { k: kept.length, n: allMunis.length });
     out.push({ id: "munis", label });
   }
   return out;
@@ -332,10 +353,10 @@ function renderFilterState(f, bounds) {
   const box = $("#active-chips");
   box.hidden = !chips.length;
   box.innerHTML =
-    chips.map((c) => `<button type="button" class="chip" data-clear="${esc(c.id)}" aria-label="Remove filter: ${esc(c.label)}">${esc(c.label)}<span aria-hidden="true">×</span></button>`).join("") +
-    (chips.length > 1 ? `<button type="button" class="link chip-clear" data-clear="*">Clear all</button>` : "");
+    chips.map((c) => `<button type="button" class="chip" data-clear="${esc(c.id)}" aria-label="${esc(t("Remove filter: {label}", { label: c.label }))}">${esc(c.label)}<span aria-hidden="true">×</span></button>`).join("") +
+    (chips.length > 1 ? `<button type="button" class="link chip-clear" data-clear="*">${t("Clear all")}</button>` : "");
   const sel = state.muniNames ? state.muniNames.length - state.excludedMunis.size : 0;
-  $("#muni-sel").textContent = state.muniNames ? `${nf0.format(sel)} of ${nf0.format(state.muniNames.length)}` : "";
+  $("#muni-sel").textContent = state.muniNames ? t("{k} of {n}", { k: nf0.format(sel), n: nf0.format(state.muniNames.length) }) : "";
 }
 /** Reset one filter (chip id) or all of them ("*") to its default. */
 function clearFilter(id) {
@@ -372,22 +393,22 @@ function setFilterPanel(open) {
 
 /* ---------- sorting ---------- */
 const SORTS = {
-  score: { label: "Best score", dir: "desc" },
-  saving_adj: { label: OFFER.savingSort, dir: "desc" },
-  deal_pct_adj_eff: { label: "Best deal %", dir: "asc" },
-  p_below_fair: { label: "Most likely below fair", dir: "desc" },
-  price: { label: OFFER.lowestSort, dir: "asc" },
+  score: { label: t("Best score"), dir: "desc" },
+  saving_adj: { label: ot("savingSort"), dir: "desc" },
+  deal_pct_adj_eff: { label: t("Best deal %"), dir: "asc" },
+  p_below_fair: { label: t("Most likely below fair"), dir: "desc" },
+  price: { label: ot("lowestSort"), dir: "asc" },
   ...(OFFER.buy
-    ? { gross_yield_pct: { label: "Highest gross yield", dir: "desc" } }
-    : { effective_price: { label: "Lowest effective rent", dir: "asc" } }),
-  rooms: { label: "Most rooms", dir: "desc" },
-  living_space_m2: { label: "Largest m²", dir: "desc" },
-  chf_per_m2: { label: "Lowest CHF/m²", dir: "asc" },
-  tax_delta_month: { label: "Lowest tax Δ", dir: "asc" },
-  days_on_market: { label: "Longest listed", dir: "desc" },
-  price_change_pct: { label: "Biggest price cut", dir: "asc" },
-  location: { label: "Municipality A–Z", dir: "asc", get: (l) => placeLabel(l).toLowerCase() },
-  portal: { label: "Portal", dir: "asc", get: (l) => (l.portal || "").toLowerCase() },
+    ? { gross_yield_pct: { label: t("Highest gross yield"), dir: "desc" } }
+    : { effective_price: { label: t("Lowest effective rent"), dir: "asc" } }),
+  rooms: { label: t("Most rooms"), dir: "desc" },
+  living_space_m2: { label: t("Largest m²"), dir: "desc" },
+  chf_per_m2: { label: t("Lowest CHF/m²"), dir: "asc" },
+  tax_delta_month: { label: t("Lowest tax Δ"), dir: "asc" },
+  days_on_market: { label: t("Longest listed"), dir: "desc" },
+  price_change_pct: { label: t("Biggest price cut"), dir: "asc" },
+  location: { label: t("Municipality A–Z"), dir: "asc", get: (l) => placeLabel(l).toLowerCase() },
+  portal: { label: t("Portal"), dir: "asc", get: (l) => (l.portal || "").toLowerCase() },
 };
 
 function sortList(list) {
@@ -418,81 +439,81 @@ function syncSortDir() {
   const asc = state.sort.dir === "asc";
   const b = $("#sort-dir");
   b.textContent = asc ? "↑" : "↓";
-  b.title = `${asc ? "Ascending" : "Descending"} · click to reverse`;
+  b.title = t(asc ? "Ascending · click to reverse" : "Descending · click to reverse");
   b.setAttribute("aria-label", b.title);
 }
 
 /* ---------- table ---------- */
 const COLUMNS = [
-  { key: "photo", label: "Photo", sr: true, cls: "c-photo", fmt: (l) => photo(l, "thumb") },
+  { key: "photo", label: t("Photo"), sr: true, cls: "c-photo", fmt: (l) => photo(l, "thumb") },
   {
     key: "deal_pct_adj_eff",
-    label: "Deal",
-    title: OFFER.buy
-      ? "Price vs model fair price, shrunk towards 0 by the model's uncertainty. Negative = cheaper."
-      : "Effective rent (rent + your tax Δ) vs model fair rent, shrunk towards 0 by the model's uncertainty. Negative = cheaper.",
+    label: t("Deal"),
+    title: ot("dealTitle"),
     cls: "txt c-deal",
     fmt: (l) =>
       `<div class="deal-top">${badge(l)}<span class="deal-pct v-${l.verdict || "none"}-t">${estMark(l)} ${dealPctText(l)}</span></div>` +
       dealBar(l) +
       (isNum(l.p_below_fair) && !l.data_suspect
-        ? `<span class="sub" title="${esc(`${pctText(l.p_below_fair)} chance the ${OFFER.priceLabel.toLowerCase()} is below the true ${OFFER.fairLabel}, given the model's uncertainty${compsText(l) ? ` · fair price from the model + ${compsText(l)}` : " · fair price from the model only"}`)}">${pctText(l.p_below_fair)} sure${compsText(l) ? " · " + compsText(l) : ""}</span>`
+        ? `<span class="sub" title="${esc(
+            ot("chanceBelow", { p: pctText(l.p_below_fair) }) +
+              " · " +
+              (compsText(l) ? t("fair price from the model + {comps}", { comps: compsText(l) }) : t("fair price from the model only")),
+          )}">${t("{p} sure", { p: pctText(l.p_below_fair) })}${compsText(l) ? " · " + compsText(l) : ""}</span>`
         : "") +
       (l.suspicious || kindBadge(l) ? `<div class="deal-flags">${kindBadge(l)}${l.suspicious ? flagOf(l) : ""}</div>` : ""),
   },
   {
     key: "saving_adj",
-    label: `Saving${OFFER.per ? " / mo" : ""}`,
-    title: OFFER.buy
-      ? "Likely saving vs fair price, CHF (shrunk for model uncertainty; positive = you pay less than fair)"
-      : "Likely saving vs fair rent, CHF per month (effective rent, shrunk for model uncertainty; positive = you pay less than fair)",
+    label: ot("savingColumn"),
+    title: ot("savingTitle"),
     cls: "c-saving",
     fmt: (l) => {
-      const t = savingText(l, { fmt: compactPrice });
-      return `<span class="amt v-${l.verdict || "none"}-t">${t.amt}</span><span class="sub">${t.sub}</span>`;
+      const sv = savingText(l, { fmt: compactPrice });
+      return `<span class="amt v-${l.verdict || "none"}-t">${sv.amt}</span><span class="sub">${sv.sub}</span>`;
     },
     tdTitle: savingTitle,
   },
   {
     key: "price",
-    label: OFFER.priceLabel,
-    title: OFFER.buy ? "Asking price; model fair price ± its typical error below" : "Gross monthly rent; model fair rent ± its typical error below",
+    label: PRICE,
+    title: ot("priceTitle"),
     cls: "c-rent",
     fmt: (l) =>
       `<span class="amt">${chf(l.price)}</span>` +
-      `<span class="sub">fair ${lowConf(l) ? "≈ " : ""}${compactPrice(l.fair_price)} ${fairPm(l, compactPrice)}</span>`,
+      `<span class="sub">${t("fair")} ${lowConf(l) ? "≈ " : ""}${compactPrice(l.fair_price)} ${fairPm(l, compactPrice)}</span>`,
   },
   ...(OFFER.buy
     ? [
         {
           key: "gross_yield_pct",
-          label: "Yield",
-          title: "Gross yield: estimated rent (rent model, from the rentals) × 12 / price; estimated rent below",
+          label: t("Yield"),
+          title: t("Gross yield: estimated rent (rent model, from the rentals) × 12 / price; estimated rent below"),
           cls: "c-yield",
           fmt: (l) =>
             `<span class="amt">${isNum(l.gross_yield_pct) ? nf1.format(l.gross_yield_pct) + "%" : "–"}</span>` +
-            `<span class="sub">rent ${l.est_rent_confidence === "low" ? "≈ " : ""}${chf(l.est_rent_month)}/mo</span>`,
+            `<span class="sub">${t("rent")} ${l.est_rent_confidence === "low" ? "≈ " : ""}${chf(l.est_rent_month)}${t("/mo")}</span>`,
         },
       ]
     : []),
-  { key: "score", label: "Score", title: `Deal score 0–100 (${MODE_COMPONENTS.map((k) => WEIGHT_LABELS[k].toLowerCase()).join(", ")})`, cls: "c-score", fmt: scoreRing },
+  { key: "score", label: t("Score"), title: t("Deal score 0–100 ({parts})", { parts: MODE_COMPONENTS.map((k) => WEIGHT_LABELS[k].toLowerCase()).join(", ") }), cls: "c-score", fmt: scoreRing },
   {
     key: "location",
-    label: "Place",
-    title: `Municipality / quarter; title; then rooms, m², CHF/m², your tax Δ, days listed (and ${OFFER.priceLabel.toLowerCase()} change), portals. More sorts in the Sort menu`,
+    label: t("Place"),
+    title: ot("placeTitle"),
     cls: "txt c-place",
     fmt: (l) => {
       const size = [
-        isNum(l.rooms) ? `${l.rooms} rm` : null,
+        isNum(l.rooms) ? t("{n} rm", { n: l.rooms }) : null,
         isNum(l.living_space_m2) ? `${chf(l.living_space_m2)} m²` : null,
         isNum(l.chf_per_m2) ? `${m2Rate(l.chf_per_m2)}/m²` : null,
       ].filter(Boolean);
       const tax = isNum(l.tax_delta_month) && Math.abs(l.tax_delta_month) >= 0.5
-        ? `<span class="${signClass(l.tax_delta_month)}" title="${esc(TAX_TITLE(l))}">tax ${signed(l.tax_delta_month)}/mo</span>`
+        ? `<span class="${signClass(l.tax_delta_month)}" title="${esc(TAX_TITLE(l))}">${t("tax {v}/mo", { v: signed(l.tax_delta_month) })}</span>`
         : null;
-      const listed = isNum(l.days_on_market) ? `<span title="Days listed">${nf0.format(l.days_on_market)} d</span>${changeTag(l)}` : null;
+      const listed = isNum(l.days_on_market) ? `<span title="${t("Days listed")}">${t("{n} d", { n: nf0.format(l.days_on_market) })}</span>${changeTag(l)}` : null;
       // shown only when the Yield column is hidden (phones, narrow list pane)
-      const yld = OFFER.buy && isNum(l.gross_yield_pct) ? `<span class="yield-meta">yield ${nf1.format(l.gross_yield_pct)}%</span>` : null;
+      const yld = OFFER.buy && isNum(l.gross_yield_pct) ? `<span class="yield-meta">${t("yield {v}%", { v: nf1.format(l.gross_yield_pct) })}</span>` : null;
       const bits = [size.join(" · ") || null, tax, listed, yld].filter(Boolean);
       return (
         `<span class="t">${esc(placeLabel(l))}</span><span class="s">${esc(l.title || l.street || "")}</span>` +
@@ -531,8 +552,8 @@ function rowHtml(l) {
   return (
     `<tr data-key="${esc(l.key)}" class="${cls}">` +
     COLUMNS.map((c) => {
-      const t = c.tdTitle ? c.tdTitle(l) : "";
-      return `<td class="${c.cls || ""}"${t ? ` title="${esc(t)}"` : ""}>${c.fmt(l)}</td>`;
+      const title = c.tdTitle ? c.tdTitle(l) : "";
+      return `<td class="${c.cls || ""}"${title ? ` title="${esc(title)}"` : ""}>${c.fmt(l)}</td>`;
     }).join("") +
     "</tr>"
   );
@@ -554,8 +575,8 @@ function renderTable() {
   tbody.appendChild(tpl.content);
   const more = $("#more");
   more.hidden = state.visible.length <= state.cap;
-  more.textContent = `Show more (${nf0.format(state.visible.length - state.cap)} remaining)`;
-  $("#count").textContent = `${nf0.format(state.visible.length)} of ${nf0.format(state.listings.length)} ${OFFER.noun}`;
+  more.textContent = t("Show more ({n} remaining)", { n: nf0.format(state.visible.length - state.cap) });
+  $("#count").textContent = ot("count", { k: nf0.format(state.visible.length), n: nf0.format(state.listings.length) });
   $("#filter-done-n").textContent = nf0.format(state.visible.length);
   renderStats(state.visible);
 }
@@ -564,9 +585,9 @@ function renderTable() {
 function renderStats(list) {
   const s = summarize(list);
   $("#st-count").textContent = nf0.format(s.count);
-  $("#st-great").innerHTML = `${nf0.format(s.great)} <small>· ${nf0.format(s.goodOrBetter)} good+</small>`;
-  $("#st-best").innerHTML = isNum(s.bestSaving) && s.bestSaving > 0 ? `CHF ${chf(s.bestSaving)}${OFFER.per ? `<small>${OFFER.per}</small>` : ""}` : "–";
-  $("#st-best").parentElement.title = `Largest ${OFFER.per ? "monthly " : ""}saving vs ${OFFER.fairLabel} among non-suspicious listings with a confident estimate`;
+  $("#st-great").innerHTML = `${nf0.format(s.great)} <small>· ${t("{n} good+", { n: nf0.format(s.goodOrBetter) })}</small>`;
+  $("#st-best").innerHTML = isNum(s.bestSaving) && s.bestSaving > 0 ? `CHF ${chf(s.bestSaving)}${PER ? `<small>${PER}</small>` : ""}` : "–";
+  $("#st-best").parentElement.title = ot("bestSaving");
   $("#st-m2").textContent = isNum(s.medianChfM2) ? m2Rate(s.medianChfM2) : "–";
 }
 
@@ -579,7 +600,7 @@ let activeMarker = null;
 
 function initMap() {
   if (typeof L === "undefined") {
-    $("#map").innerHTML = '<p class="hint" style="padding:16px">Map library failed to load.</p>';
+    $("#map").innerHTML = `<p class="hint" style="padding:16px">${t("Map library failed to load.")}</p>`;
     return;
   }
   // phones: the preview map scrolls the page, the full-screen map drags
@@ -598,7 +619,7 @@ function initMap() {
     l._latlng = L.latLng(l.latitude, l.longitude);
     pts.push(l._latlng);
     const m = L.circleMarker(l._latlng, { renderer, radius: 6, weight: 1, color: "#ffffff", fillOpacity: 0.92 });
-    m.bindTooltip(() => `${esc(l.verdict ? VERDICT_BY_ID[l.verdict].label : "No estimate")} · CHF ${chf(l.price)}`, { direction: "top", offset: [0, -6] });
+    m.bindTooltip(() => `${esc(l.verdict ? tc("verdict", VERDICT_BY_ID[l.verdict].label) : t("No estimate"))} · CHF ${chf(l.price)}`, { direction: "top", offset: [0, -6] });
     m.on("click", () => selectListing(l.key, { fromMap: true }));
     l._marker = m;
   }
@@ -610,11 +631,11 @@ function initMap() {
   PHONE_MQ.addEventListener("change", () => {
     if (!isPhone() && mapFull()) setMapFull(false);
   });
-  let t = null;
+  let timer = null;
   map.on("moveend", () => {
     if (!$("#filters").elements.in_view.checked) return;
-    clearTimeout(t);
-    t = setTimeout(renderTable, 100);
+    clearTimeout(timer);
+    timer = setTimeout(renderTable, 100);
   });
   renderLegend();
 }
@@ -657,20 +678,20 @@ function updateMarkers(filtered) {
 }
 
 function renderLegend() {
-  const range = { great: `≤ −20%, ≥${GREAT_MIN_P * 100}% sure`, good: "−20 … −8%", fair: "±8%", pricey: "+8 … +20%", over: "> +20%" };
+  const range = { great: t("≤ −20%, ≥{p}% sure", { p: GREAT_MIN_P * 100 }), good: "−20 … −8%", fair: "±8%", pricey: "+8 … +20%", over: "> +20%" };
   // Compact: ranges and notes are tooltips, not text.
   const legend = $("#legend");
-  legend.title = `Deal vs ${OFFER.fairLabel}, shrunk for model uncertainty · bigger dot = bigger saving`;
+  legend.title = ot("legend");
   legend.innerHTML =
     `<ul>` +
-    VERDICTS.map((v) => `<li title="${v.label}: ${range[v.id]}"><span class="dot" style="background:${MARKER[v.id]}"></span>${v.short}</li>`).join("") +
-    `<li title="No estimate, or flagged as suspicious"><span class="dot" style="background:${MARKER.none}"></span>n/a</li></ul>`;
+    VERDICTS.map((v) => `<li title="${tc("verdict", v.label)}: ${range[v.id]}"><span class="dot" style="background:${MARKER[v.id]}"></span>${tc("verdict", v.short)}</li>`).join("") +
+    `<li title="${t("No estimate, or flagged as suspicious")}"><span class="dot" style="background:${MARKER.none}"></span>${t("n/a")}</li></ul>`;
 }
 
 const TAX_LO = [219, 234, 254];
 const TAX_HI = [30, 64, 175];
-function taxColor(t) {
-  const c = TAX_LO.map((x, k) => Math.round(x + (TAX_HI[k] - x) * Math.max(0, Math.min(1, t))));
+function taxColor(f) {
+  const c = TAX_LO.map((x, k) => Math.round(x + (TAX_HI[k] - x) * Math.max(0, Math.min(1, f))));
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 function muniTooltip(feature) {
@@ -678,10 +699,10 @@ function muniTooltip(feature) {
   const row = state.calc ? state.calc.municipalities.get(Number(p.bfs)) : taxMuniIndex().get(Number(p.bfs));
   let s = `<strong>${esc(p.name || row?.name || p.bfs)}</strong>`;
   if (row) {
-    s += ` — tax multiplier ${nf0.format(multiplierPct(row.multiplier))}%`;
+    s += ` — ${t("tax multiplier {p}%", { p: nf0.format(multiplierPct(row.multiplier)) })}`;
     if (state.calc) {
       const d = state.calc.delta(p.bfs);
-      s += `<br>Your tax Δ/month vs reference: ${isNum(d) ? signed(d) + " CHF" : "–"}`;
+      s += `<br>${t("Your tax Δ/month vs reference:")} ${isNum(d) ? signed(d) + " CHF" : "–"}`;
     }
   }
   return s;
@@ -708,8 +729,8 @@ async function loadMunicipalities() {
     pane: "munis",
     style: (f) => {
       const row = idx.get(Number(f.properties?.bfs));
-      const t = row && hi > lo ? (Number(row.multiplier) - lo) / (hi - lo) : 0.5;
-      return { color: "#64748b", weight: 0.7, fillColor: row ? taxColor(t) : "#9aa0a6", fillOpacity: row ? 0.2 : 0.05 };
+      const shade = row && hi > lo ? (Number(row.multiplier) - lo) / (hi - lo) : 0.5;
+      return { color: "#64748b", weight: 0.7, fillColor: row ? taxColor(shade) : "#9aa0a6", fillOpacity: row ? 0.2 : 0.05 };
     },
     onEachFeature: (f, layer) => layer.bindTooltip(() => muniTooltip(f), { sticky: true }),
   });
@@ -719,14 +740,14 @@ async function loadMunicipalities() {
 function popupHtml(l) {
   const url = safeUrl(l.url);
   const hist = chartPoints(l);
-  const t = savingText(l, { year: true });
+  const sv = savingText(l, { year: true });
   const r = fairRange(l);
   const vals = [l.price, OFFER.buy ? null : l.effective_price, l.fair_price, r?.hi].filter(isNum);
   const max = vals.length ? Math.max(...vals) : 1;
   const pc = (v) => (v / max) * 100;
   const cmpRow = (label, v, color, extra = "", band = "") =>
     `<div class="r"><span class="l">${label}</span><span class="track"><span style="width:${isNum(v) ? Math.max(2, pc(v)) : 0}%;background:${color}"></span>${band}</span><span class="v">${chf(v)}${extra}</span></div>`;
-  const band = r ? `<span class="band" title="Model range CHF ${chf(r.lo)}–${chf(r.hi)}" style="left:${pc(r.lo)}%;width:${pc(r.hi) - pc(r.lo)}%"></span>` : "";
+  const band = r ? `<span class="band" title="${esc(t("Model range CHF {lo}–{hi}", { lo: chf(r.lo), hi: chf(r.hi) }))}" style="left:${pc(r.lo)}%;width:${pc(r.hi) - pc(r.lo)}%"></span>` : "";
   const vColor = l.verdict ? `var(--${l.verdict})` : "var(--faint)";
   const compLinks = (l.comps || [])
     .filter((k) => state.byKey.has(k))
@@ -734,35 +755,39 @@ function popupHtml(l) {
     .join(" ");
   const kv = OFFER.buy
     ? [
-        ["Deal (adjusted)", `${estMark(l)} ${dealPctText(l)}`],
-        ["Deal (raw)", signed(l.deal_pct, 1, "%")],
-        ["Chance below fair", pctText(l.p_below_fair)],
-        ["Fair price range", r ? `${chf(r.lo)}–${chf(r.hi)}` : "–"],
-        ["Est. rent / month", isNum(l.est_rent_month) ? `${l.est_rent_confidence === "low" ? "≈ " : ""}${chf(l.est_rent_month)}` : "–"],
-        ["Gross yield", isNum(l.gross_yield_pct) ? `${nf1.format(l.gross_yield_pct)}%` : "–"],
+        [t("Deal (adjusted)"), `${estMark(l)} ${dealPctText(l)}`],
+        [t("Deal (raw)"), signed(l.deal_pct, 1, "%")],
+        [t("Chance below fair"), pctText(l.p_below_fair)],
+        [t("Fair price range"), r ? `${chf(r.lo)}–${chf(r.hi)}` : "–"],
+        [t("Est. rent / month"), isNum(l.est_rent_month) ? `${l.est_rent_confidence === "low" ? "≈ " : ""}${chf(l.est_rent_month)}` : "–"],
+        [t("Gross yield"), isNum(l.gross_yield_pct) ? `${nf1.format(l.gross_yield_pct)}%` : "–"],
       ]
     : [
-        ["Deal (eff., adjusted)", `${estMark(l)} ${dealPctText(l)}`],
-        ["Deal (eff., raw)", signed(l.effective_deal_pct, 1, "%")],
-        ["Deal (rent only, raw)", signed(l.deal_pct, 1, "%")],
-        ["Chance below fair", pctText(l.p_below_fair)],
-        ["Fair rent range", r ? `${chf(r.lo)}–${chf(r.hi)}` : "–"],
+        [t("Deal (eff., adjusted)"), `${estMark(l)} ${dealPctText(l)}`],
+        [t("Deal (eff., raw)"), signed(l.effective_deal_pct, 1, "%")],
+        [t("Deal (rent only, raw)"), signed(l.deal_pct, 1, "%")],
+        [t("Chance below fair"), pctText(l.p_below_fair)],
+        [t("Fair rent range"), r ? `${chf(r.lo)}–${chf(r.hi)}` : "–"],
       ];
   kv.push(
-    ["Comparables", compsText(l) ? `${l.n_comps}${compLinks ? ` <span class="comps">${compLinks}</span>` : ""}` : "model only"],
-    ["Tax Δ / month", isNum(l.tax_delta_month) ? `${signed(l.tax_delta_month)} CHF` : "–"],
-    ["Rooms · m²", `${isNum(l.rooms) ? l.rooms : "–"} · ${chf(l.living_space_m2)}`],
+    [t("Comparables"), compsText(l) ? `${l.n_comps}${compLinks ? ` <span class="comps">${compLinks}</span>` : ""}` : t("model only")],
+    [t("Tax Δ / month"), isNum(l.tax_delta_month) ? `${signed(l.tax_delta_month)} CHF` : "–"],
+    [t("Rooms · m²"), `${isNum(l.rooms) ? l.rooms : "–"} · ${chf(l.living_space_m2)}`],
     ["CHF/m²", isNum(l.chf_per_m2) ? m2Rate(l.chf_per_m2) : "–"],
-    ["Where", esc(placeLabel(l))],
-    ["Days listed", isNum(l.days_on_market) ? nf0.format(l.days_on_market) : "–"],
+    [t("Where"), esc(placeLabel(l))],
+    [t("Days listed"), isNum(l.days_on_market) ? nf0.format(l.days_on_market) : "–"],
   );
   // with a chart the change is in the history section header instead
-  if (priceChanged(l) && !hist) kv.push(["Price change", `<span class="${signClass(l.price_change_pct)}">${signed(l.price_change_pct, 1, "%")}</span> since first seen`]);
+  if (priceChanged(l) && !hist)
+    kv.push([
+      ot("change"),
+      `<span class="${signClass(l.price_change_pct)}">${signed(l.price_change_pct, 1, "%")}</span> ${t("since first seen")}`,
+    ]);
   const bars = l.data_suspect
-    ? `<p class="flag" style="margin:8px 0;white-space:normal">⚠ Data may be wrong: the portal served values that look manipulated — not scored.</p>`
+    ? `<p class="flag" style="margin:8px 0;white-space:normal">⚠ ${t("Data may be wrong: the portal served values that look manipulated — not scored.")}</p>`
     : l.suspicious
-    ? `<p class="flag" style="margin:8px 0">⚠ Too good to be true? Flagged as suspicious — not scored.</p>`
-    : `<div class="sh"><span>Score breakdown</span><span>${isNum(l.score) ? nf1.format(l.score) : "–"} / 100</span></div><div class="bars">` +
+    ? `<p class="flag" style="margin:8px 0">⚠ ${t("Too good to be true? Flagged as suspicious — not scored.")}</p>`
+    : `<div class="sh"><span>${t("Score breakdown")}</span><span>${isNum(l.score) ? nf1.format(l.score) : "–"} / 100</span></div><div class="bars">` +
       MODE_COMPONENTS.map((k) => {
         const v = l["comp_" + k];
         const w = isNum(v) ? Math.max(0, Math.min(100, v)) : 0;
@@ -773,19 +798,19 @@ function popupHtml(l) {
     `<div class="popup">` +
     photo(l, "") +
     `<div class="pb">` +
-    `<div class="row">${badge(l)}${kindBadge(l)}${lowConf(l) ? `<span class="flag" title="${EST_TITLE}">≈ estimate</span>` : ""}${l.data_suspect ? dataFlag : ""}</div>` +
-    `<h3>${esc(l.title || l.street || "Listing")}</h3>` +
+    `<div class="row">${badge(l)}${kindBadge(l)}${lowConf(l) ? `<span class="flag" title="${EST_TITLE}">≈ ${t("estimate")}</span>` : ""}${l.data_suspect ? dataFlag : ""}</div>` +
+    `<h3>${esc(l.title || l.street || t("Listing"))}</h3>` +
     (l.street ? `<div class="addr">${esc(l.street)}${l.locality ? ", " + esc(l.locality) : ""}</div>` : "") +
-    `<p class="save v-${l.verdict || "none"}-t">${t.amt}<small> ${t.sub}</small></p>` +
+    `<p class="save v-${l.verdict || "none"}-t">${sv.amt}<small> ${sv.sub}</small></p>` +
     `<div class="cmp">` +
-    (OFFER.buy ? cmpRow("Price", l.price, vColor) : cmpRow("Rent", l.price, "var(--faint)") + cmpRow("Effective", l.effective_price, vColor)) +
-    cmpRow(`Fair${lowConf(l) ? " ≈" : ""}`, l.fair_price, "var(--accent)", r ? ` <small class="pm">±${chf((r.hi - r.lo) / 2)}</small>` : "", band) +
+    (OFFER.buy ? cmpRow(t("Price"), l.price, vColor) : cmpRow(t("Rent"), l.price, "var(--faint)") + cmpRow(t("Effective"), l.effective_price, vColor)) +
+    cmpRow(`${t("Fair")}${lowConf(l) ? " ≈" : ""}`, l.fair_price, "var(--accent)", r ? ` <small class="pm">±${chf((r.hi - r.lo) / 2)}</small>` : "", band) +
     `</div>` +
     popupSources(l) +
     popupHistory(l, hist) +
     `<dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>` +
     bars +
-    (url ? `<a class="go" href="${esc(url)}" target="_blank" rel="noopener">Open ad on ${esc(l.portal || "portal")} ↗</a>` : "") +
+    (url ? `<a class="go" href="${esc(url)}" target="_blank" rel="noopener">${esc(t("Open ad on {portal}", { portal: l.portal || t("portal") }))} ↗</a>` : "") +
     `</div></div>`
   );
 }
@@ -795,16 +820,12 @@ const priceChanged = (l) => isNum(l.price_change_pct) && Math.abs(l.price_change
 function changeTag(l) {
   if (!priceChanged(l)) return "";
   const v = l.price_change_pct;
-  return ` <span class="${signClass(v)}" title="${v < 0 ? "Cheaper" : "Pricier"} than when first seen (CHF ${chf(l.first_price)})">${signed(v, 1, "%")}</span>`;
+  return ` <span class="${signClass(v)}" title="${esc(t(v < 0 ? "Cheaper than when first seen (CHF {p})" : "Pricier than when first seen (CHF {p})", { p: chf(l.first_price) }))}">${signed(v, 1, "%")}</span>`;
 }
 const TAX_TITLE = (l) =>
   OFFER.buy
-    ? `Your monthly income + wealth tax vs the reference municipality (CHF ${chf(Math.abs(l.tax_delta_month) * 12)}/yr)`
-    : `Your monthly tax vs the reference municipality; effective rent CHF ${chf(l.effective_price)}`;
-const fmtDay = (d) => {
-  const t = new Date(d + "T00:00:00Z");
-  return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" });
-};
+    ? t("Your monthly income + wealth tax vs the reference municipality (CHF {y}/yr)", { y: chf(Math.abs(l.tax_delta_month) * 12) })
+    : t("Your monthly tax vs the reference municipality; effective rent CHF {p}", { p: chf(l.effective_price) });
 /** Points of a listing's history when there is a change worth charting, else null. */
 function chartPoints(l) {
   const pts = parseHistory(l?.price_history);
@@ -820,11 +841,16 @@ function popupHistory(l, pts) {
     })
     .join("");
   return (
-    `<div class="sh"><span>${OFFER.priceLabel} history</span><span class="${signClass(l.price_change_pct)}">${signed(l.price_change_pct, 1, "%")}</span></div>` +
+    `<div class="sh"><span>${ot("history")}</span><span class="${signClass(l.price_change_pct)}">${signed(l.price_change_pct, 1, "%")}</span></div>` +
     `<div class="hist" data-hist="${esc(l.key)}">` +
     `<p class="hist-read" aria-live="polite"></p>` +
-    historySvg(historyGeometry(pts), (v) => chf(v), fmtDay, `${OFFER.priceLabel} history, ${changes.length} prices; arrow keys step through them`) +
-    `<details class="hist-all"><summary>All prices (${changes.length})</summary><ul class="sources">${rows}</ul></details>` +
+    historySvg(
+      historyGeometry(pts),
+      (v) => chf(v),
+      fmtDay,
+      ot("historyLabel", { n: changes.length }),
+    ) +
+    `<details class="hist-all"><summary>${t("All prices ({n})", { n: changes.length })}</summary><ul class="sources">${rows}</ul></details>` +
     `</div>`
   );
 }
@@ -847,7 +873,7 @@ function setHistPoint(box, idx) {
   svg.querySelector(".hist-focus").setAttribute("cx", p.x);
   svg.querySelector(".hist-focus").setAttribute("cy", p.y);
   const info = pointInfo(pts, i);
-  const note = !active ? "latest" : info.kind === "first" ? "first seen" : info.kind === "same" ? "unchanged" : signed(info.delta, 1, "%");
+  const note = !active ? t("latest") : info.kind === "first" ? t("first seen") : info.kind === "same" ? t("unchanged") : signed(info.delta, 1, "%");
   const b = document.createElement("b");
   b.textContent = `CHF ${chf(info.price)}`;
   const read = box.querySelector(".hist-read");
@@ -888,9 +914,9 @@ function wireHistory(root) {
 }
 
 const CORRECTED = {
-  flatfox: "Rent, rooms and m² taken from flatfox: the homegate copy looks manipulated.",
-  history: "Rent and size from an earlier sighting: the latest homegate data looks manipulated.",
-  history_price: "Rent from an earlier sighting; rooms and m² could not be verified.",
+  flatfox: t("Rent, rooms and m² taken from flatfox: the homegate copy looks manipulated."),
+  history: t("Rent and size from an earlier sighting: the latest homegate data looks manipulated."),
+  history_price: t("Rent from an earlier sighting; rooms and m² could not be verified."),
 };
 function popupSources(l) {
   const src = sourcesOf(l);
@@ -902,15 +928,15 @@ function popupSources(l) {
       const url = safeUrl(s.url);
       const p = esc(portalName(s.portal));
       const name = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${p} ↗</a>` : p;
-      const manip = s.flag ? ` <small class="manip" title="Flag: ${esc(s.flag)}">${MANIP}</small>` : "";
+      const manip = s.flag ? ` <small class="manip" title="${esc(t("Flag: {flag}", { flag: s.flag }))}">${MANIP}</small>` : "";
       return `<li>${name}<span>${isNum(s.price) ? `CHF ${chf(s.price)}` : "–"}${manip}</span></li>`;
     })
     .join("");
   const note = CORRECTED[l.data_corrected];
   return (
-    `<div class="sh"><span>${src.length > 1 ? `Listed on ${src.length} portals` : "Ad"}</span></div>` +
+    `<div class="sh"><span>${src.length > 1 ? t("Listed on {n} portals", { n: src.length }) : t("Ad")}</span></div>` +
     `<ul class="sources">${rows}</ul>` +
-    (cheap ? `<p class="cheaper">Cheaper on ${esc(cheap.portal)} by CHF ${chf(cheap.saving)}${OFFER.per}</p>` : "") +
+    (cheap ? `<p class="cheaper">${esc(t("Cheaper on {portal} by CHF {n}", { portal: cheap.portal, n: chf(cheap.saving) }))}${PER}</p>` : "") +
     (note ? `<p class="corrected">${esc(note)}</p>` : "")
   );
 }
@@ -980,7 +1006,7 @@ function setMapFull(on) {
   document.body.classList.toggle("map-full", on);
   const b = $("#map-full");
   b.setAttribute("aria-pressed", String(on));
-  b.textContent = on ? "Close map" : "Full map";
+  b.textContent = t(on ? "Close map" : "Full map");
   syncDrag();
   if (map) map.invalidateSize();
 }
@@ -1093,10 +1119,10 @@ function renderMeta() {
   const portals = new Set(state.listings.flatMap((l) => sourcesOf(l).map((s) => portalName(s.portal))));
   const multi = state.listings.filter((l) => sourcesOf(l).length > 1).length;
   $("#meta").textContent =
-    `Updated ${fmtDate(d.generated_at)} · ${nf0.format(state.listings.length)} ${OFFER.noun}` +
-    (portals.size ? ` from ${portals.size} portal${portals.size > 1 ? "s" : ""}` : "") +
-    (multi ? ` (${nf0.format(multi)} on several)` : "") +
-    (susp ? ` · ${susp} flagged` : "") +
+    `${t("Updated {date}", { date: fmtDateTime(d.generated_at) })} · ${nf0.format(state.listings.length)} ${ot("noun")}` +
+    (portals.size ? ` ${t(portals.size > 1 ? "from {n} portals" : "from {n} portal", { n: portals.size })}` : "") +
+    (multi ? ` (${t("{n} on several", { n: nf0.format(multi) })})` : "") +
+    (susp ? ` · ${t("{n} flagged", { n: susp })}` : "") +
     qualityNote(d.stats && d.stats.quality);
   $("#meta").title = $("#meta").textContent; // phones show one truncated line
 }
@@ -1105,17 +1131,21 @@ function qualityNote(q) {
   if (!q) return "";
   const fixed = (q.corrected_flatfox || 0) + (q.corrected_history || 0);
   const parts = [];
-  if (fixed) parts.push(`${nf0.format(fixed)} homegate price${fixed > 1 ? "s" : ""} corrected${q.corrected_flatfox ? " using flatfox" : ""}`);
-  if (q.data_suspect) parts.push(`${nf0.format(q.data_suspect)} with data that may be wrong`);
+  if (fixed)
+    parts.push(
+      t(fixed > 1 ? "{n} homegate prices corrected" : "{n} homegate price corrected", { n: nf0.format(fixed) }) +
+        (q.corrected_flatfox ? ` ${t("using flatfox")}` : ""),
+    );
+  if (q.data_suspect) parts.push(t("{n} with data that may be wrong", { n: nf0.format(q.data_suspect) }));
   return parts.length ? ` · ${parts.join(" · ")}` : "";
 }
 
 /* ---------- wiring ---------- */
 function debounce(fn, ms) {
-  let t;
+  let timer;
   return (...a) => {
-    clearTimeout(t);
-    t = setTimeout(() => fn(...a), ms);
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...a), ms);
   };
 }
 
@@ -1178,11 +1208,11 @@ function wire() {
     writeHash();
     try {
       await navigator.clipboard.writeText(window.location.href);
-      e.target.textContent = "Link copied";
+      e.target.textContent = t("Link copied");
     } catch {
-      e.target.textContent = "Copy from address bar";
+      e.target.textContent = t("Copy from address bar");
     }
-    setTimeout(() => (e.target.textContent = "Copy share link"), 2000);
+    setTimeout(() => (e.target.textContent = t("Copy share link")), 2000);
   });
 
   $("#thead-row").addEventListener("click", (e) => {
@@ -1235,16 +1265,16 @@ const DEFAULTS = {
 // Offer-type labels in the static HTML.
 function applyModeText() {
   document.body.classList.toggle("buy", OFFER.buy);
-  if (OFFER.title) document.title = OFFER.title;
-  for (const el of document.querySelectorAll(".t-price")) el.textContent = OFFER.priceLabel;
+  if (OFFER.text.title) document.title = ot("title");
+  for (const el of document.querySelectorAll(".t-price")) el.textContent = PRICE;
   for (const name of ["price_min", "price_max"]) $("#filters").elements[name].step = String(OFFER.priceStep);
-  for (const el of document.querySelectorAll(".t-per")) el.textContent = OFFER.per;
-  $("#deal-note").textContent = OFFER.dealNote;
+  for (const el of document.querySelectorAll(".t-per")) el.textContent = PER;
+  $("#deal-note").textContent = ot("dealNote");
   updateModeLinks();
 }
 
 async function main() {
-  initThemeButton($("#theme"));
+  initPage();
   applyModeText();
   let data;
   try {
@@ -1252,7 +1282,7 @@ async function main() {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     data = await r.json();
   } catch (err) {
-    $("#meta").textContent = `Could not load ${OFFER.dataFile} (${err.message}).`;
+    $("#meta").textContent = t("Could not load {file} ({error}).", { file: OFFER.dataFile, error: err.message });
     if (!OFFER.buy) {
       // A build with flats for sale only has no data.json.
       const other = await fetch(OFFERS.buy.dataFile, { method: "HEAD" }).catch(() => null);

@@ -111,4 +111,5 @@ Add `flatprice/tax/data/<canton>_<year>.json`, using the same schema as `ti_*.js
 | `flatprice/analysis/` | cleaning, fair-rent model, scoring, pipeline |
 | `flatprice/site/build.py` | writes `dist/` |
 | `web/` | static app (Leaflet + vanilla JS) |
+| `web/i18n.js`, `web/locales/` | interface languages: `t("English text")` looks up the page language's dictionary (`locales/<code>/`, one file per page + `common.js` + `data.js`, loaded only when needed); per-offer texts live in `web/offers.js` `text`; `tests/js/i18n.test.mjs` fails on any text without a translation |
 | `old/` | original one-off scripts and data |
