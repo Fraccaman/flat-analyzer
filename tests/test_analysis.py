@@ -345,3 +345,61 @@ def test_pipeline(fake_modules):
 def analyze_frame(frame):
     from flatprice.analysis.pipeline import analyze
     return analyze(frame, Config())
+
+
+# ---------------------------------------------------------------- kinds, plausibility, history
+def test_listing_kind_room_and_abroad():
+    df = pd.DataFrame({
+        "title": ["Stanza in centro a Lugano", "Affittasi camera in appartamento condiviso", "Posti letto per lavoratori",
+                  "Appartamento con 2 camere da letto", "Appartamento a Porlezza 3 locali", "Villa in Cunardo",
+                  "Appartamento vista lago", "Appartamento vista lago a Luino"],
+        "street": ["", "", "", "Via Roma 1", "", "Cunardo", "", "Luino - Portovaltravaglia"],
+        "offer_type": ["rent"] * 6 + ["buy", "buy"],
+    })
+    assert listing_kind(df).tolist() == ["room", "room", "room", "regular", "abroad", "abroad", "regular", "abroad"]
+
+
+def test_clean_drops_room_count_implausible_for_price():
+    df = synthetic(10)
+    df.loc[0, ["price", "rooms"]] = [800, 15.0]  # one room of a shared flat, "15 rooms"
+    out = clean(df)
+    assert math.isnan(out.loc[0, "rooms"]) and out.loc[1:, "rooms"].notna().all()
+
+
+def test_with_history_adds_recent_delisted_rows_for_training_only():
+    from flatprice.analysis.pipeline import _published, with_history
+
+    frame = synthetic(60)
+    frame["last_seen"] = "2026-11-20"
+    frame.loc[50:, "active"] = False
+    frame.loc[58:, "last_seen"] = "2026-06-01"  # delisted too long ago
+    # a delisted ad of a flat that is still listed (same point, rooms and m2, another price)
+    frame.loc[50, ["latitude", "longitude", "rooms", "living_space_m2"]] = frame.loc[0, ["latitude", "longitude", "rooms", "living_space_m2"]].to_numpy()
+    frame.loc[50, "price"] = frame.loc[0, "price"] + 100
+    frame.loc[[1, 51], "living_space_m2"] = np.nan  # a missing m2 must not make two flats "the same"
+    active = clean(frame)
+    out = with_history(active, frame, "rent", days=90)
+    hist = out[out["_train_only"]]
+    assert sorted(hist["key"]) == [f"homegate:{i}" for i in range(51, 58)]
+    assert _published(out)["key"].tolist() == active["key"].tolist()
+    assert with_history(active, frame, "rent", days=0)["_train_only"].sum() == 0
+
+
+def test_train_only_rows_train_but_are_not_evaluated():
+    df = synthetic(120, seed=3)
+    df["_train_only"] = [i >= 80 for i in range(120)]
+    out, info = fit_fair_price(df)
+    assert out["fair_price"].notna().all()
+    assert info["high"]["cv"]["final"]["n"] == 80  # CV metrics on the published rows only
+    assert info["n"] == 120  # but all rows trained the model
+
+
+def test_flat_key_keeps_missing_values_apart_from_nothing():
+    from flatprice.analysis.fair_price import dup_groups, flat_key
+
+    df = pd.DataFrame({"latitude": [46.0, 46.1, 46.0], "longitude": [8.9, 8.9, 8.9], "rooms": [3.0, 2.0, 3.0],
+                       "living_space_m2": [np.nan, np.nan, np.nan], "price": [1500.0, 900.0, 1500.0]})
+    key = flat_key(df)
+    assert key.notna().all() and key[0] == key[2] != key[1]
+    g = dup_groups(df)
+    assert g[0] == g[2] != g[1]

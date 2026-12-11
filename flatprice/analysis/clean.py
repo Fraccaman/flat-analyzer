@@ -76,7 +76,8 @@ def clean(df: pd.DataFrame, active_only: bool = True, offer_type: str = "rent") 
     - keeps only `active` rows (if `active_only` and the column exists)
     - price falls back to price_net when missing (`price_imputed` = True)
     - drops rows with price outside price_bounds
-    - living_space_m2 outside SIZE_BOUNDS -> NaN; rooms outside rooms_bounds -> NaN
+    - living_space_m2 outside SIZE_BOUNDS -> NaN; rooms outside rooms_bounds, or a
+      price per room below room_rate_min -> NaN
     - chf_per_m2 = price / m2; if outside rate_bounds both chf_per_m2
       and living_space_m2 are set to NaN (the size is implausible for the rent)
     - utilities_pct = (gross - net) / gross * 100 where gross > net
@@ -105,6 +106,7 @@ def clean(df: pd.DataFrame, active_only: bool = True, offer_type: str = "rent") 
 
     df.loc[~df["living_space_m2"].between(*SIZE_BOUNDS), "living_space_m2"] = np.nan
     df.loc[~df["rooms"].between(*prof.rooms_bounds), "rooms"] = np.nan
+    df.loc[df["price"] / df["rooms"] < prof.room_rate_min, "rooms"] = np.nan
 
     df["chf_per_m2"] = df["price"] / df["living_space_m2"]
     bad_rate = df["chf_per_m2"].notna() & ~df["chf_per_m2"].between(*prof.rate_bounds)

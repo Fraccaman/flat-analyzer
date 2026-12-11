@@ -38,6 +38,9 @@ class OfferProfile:
     # Site data file (flatprice.site.build) and default score weights (config.yaml overrides).
     data_file: str
     default_weights: dict[str, float] = field(default_factory=dict)
+    # Price per room below this means the room count is wrong (e.g. "15 rooms" for one room
+    # in a shared flat): clean() then drops the room count.
+    room_rate_min: float = 0.0
 
     @property
     def is_buy(self) -> bool:
@@ -53,6 +56,7 @@ RENT = OfferProfile(
     tax_in_price=True,
     data_file="data.json",
     default_weights={"value": 0.55, "tax": 0.25, "price_drop": 0.10, "market_time": 0.10},
+    room_rate_min=100.0,
 )
 
 BUY = OfferProfile(
@@ -65,6 +69,7 @@ BUY = OfferProfile(
     data_file="data_buy.json",
     # yield: gross yield (estimated rent from the rent model x 12 / price)
     default_weights={"value": 0.45, "yield": 0.20, "tax": 0.15, "price_drop": 0.10, "market_time": 0.10},
+    room_rate_min=15_000.0,
 )
 
 PROFILES: dict[str, OfferProfile] = {p.offer_type: p for p in (RENT, BUY)}

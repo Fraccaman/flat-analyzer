@@ -32,6 +32,9 @@ median_j [ log rent_j + b * (size_i - size_j) ] with b the hedonic log-m2
 (or rooms) coefficient. It is blended with the hedonic estimate in log space
 with inverse-variance weights from each method's CV error (only when it lowers
 the CV error of that confidence class; see scripts/eval_model.py).
+ModelSpec(comps_on="residual") instead corrects the hedonic estimate by the
+neighbours' median out-of-fold miss; it did not lower the CV error measurably
+(Dec 2026), so the Estimate page's simpler comparables stay.
 
 Uncertainty: fair_sigma_log is the estimated sd of the error of log(fair_price)
 for the method / confidence class used. A listing's CV residual r = y - yhat
@@ -50,6 +53,10 @@ price in CHF; see flatprice.analysis.pipeline). Rows with ``_predict_only``
 (no price of their own) never train or serve as comparables but get an
 estimate: the pipeline uses this to estimate the rent of flats for sale from
 the rent model.
+
+Rows with ``_train_only`` (recently delisted listings, see
+flatprice.analysis.pipeline) train the model and serve as comparables but are
+left out of the CV metrics, so sigma / tau2 / r2 describe the published rows.
 
 If fewer than `min_listings` rows are usable, fair rent falls back to medians
 (median CHF/m2 per area * m2, else median CHF/room * rooms), sigma = DEFAULT_SIGMA.
@@ -85,6 +92,9 @@ YEAR_BUCKETS = ["<1970", "1970-1999", "2000-2014", "2015+"]  # baseline: "unknow
 
 # Listing kinds (title regex, lower-cased). Takeover wins over short-term;
 # "encumbered" (sales of bare ownership, usufruct, life annuity, auctions) wins over both.
+# "room": a room in a shared flat, priced per room, not per flat (rentals).
+# "abroad": the title or street names a place in Italy (agencies near the border
+# list Italian flats under Lugano); applies to both offer types and wins over all.
 TAKEOVER_RE = r"subentr|nachmieter|nachfolgemieter|take ?over"
 SHORT_TERM_RE = (
     r"temporane|breve periodo|affitt[oi] brev|short[- ]?term|short stays?|befristet|kurzzeit|"
@@ -103,6 +113,17 @@ ENCUMBERED_RE = (
     r"nutzniess|wohnrecht|versteiger|leibrente|bare ownership|usufruct|auction"
 )
 GARDEN_RE = r"giardin|garten|garden"
+ROOM_RE = (
+    r"^\W*(?:stanza|camera|zimmer|room)\b|\b(?:stanza|camera) (?:singola|doppia|arredata|ammobiliata|in affitto|"
+    r"in appartamento|in condivisione|per studente)|affit+\w* (?:una )?(?:stanza|camera)\b|posti? letto|"
+    r"condivisione|appartamento condiviso|coinquilin|\bwg\b|wg-zimmer|zimmer in (?:einer )?wg|"
+    r"shared (?:flat|apartment)|room (?:for rent|in a)|flatshare"
+)
+ABROAD_RE = (
+    r"\bital(?:ia|y|ien|ie)\b|\((?:va|co)\)|\bluino\b|cunardo|intelvi|porlezza|campione d.italia|"
+    r"porto ceresio|lavena|\bvarese\b|valsolda|marchirolo|\blanzo\b|cuasso|brusimpiano|"
+    r"maccagno|ghirla|valganna|\bclaino\b|\bosteno\b|menaggio|\bcomo\b"
+)
 GROUND_RE = r"piano terra|pianterreno|erdgeschoss|ground floor"
 ATTIC_CATEGORIES = {"ATTIC_FLAT", "ROOF_FLAT", "TERRACE_FLAT"}
 HIGH_FLOOR = 4
@@ -122,6 +143,7 @@ class ModelSpec:
     exclude_kinds: bool = True  # train on regular listings only
     comps: bool = True  # blend with comparables where it lowers CV error
     blend: str = "cv"  # "cv": inverse CV-MSE weights | "grubbs": inverse error variance
+    comps_on: str = "price"  # "price": neighbours' size-adjusted prices | "residual": hedonic + their misses
 
 
 OLD_SPEC = ModelSpec(features="old", robust=False, area_lambda=RIDGE_LAMBDA, exclude_kinds=False, comps=False)
@@ -147,12 +169,14 @@ def _title(df: pd.DataFrame) -> pd.Series:
 
 def listing_kind(df: pd.DataFrame) -> pd.Series:
     """"takeover" (lease takeover ad), "short_term" (temporary/furnished stays),
-    "encumbered" (sale of bare ownership / usufruct / auction) or "regular".
+    "room" (a room in a shared flat), "encumbered" (sale of bare ownership /
+    usufruct / auction), "abroad" (flat in Italy) or "regular".
 
     The rental kinds apply to rentals only, "encumbered" to sales only (rows
     without ``offer_type`` count as rentals). Besides the title, a "TAKEOVER"
     category marks a takeover (set by adapters that read it from the ad text, e.g. tutti)."""
     t = _title(df)
+    street = df["street"].fillna("").astype(str).str.lower() if "street" in df.columns else pd.Series("", index=df.index)
     cats = df["categories"] if "categories" in df.columns else pd.Series([[]] * len(df), index=df.index)
     takeover_cat = cats.map(lambda c: "TAKEOVER" in c if isinstance(c, (list, tuple, set)) else False).astype(bool)
     sale = (df["offer_type"].fillna("rent") == "buy") if "offer_type" in df.columns \
@@ -160,7 +184,9 @@ def listing_kind(df: pd.DataFrame) -> pd.Series:
     kind = pd.Series("regular", index=df.index, dtype=object)
     kind[~sale & t.str.contains(SHORT_TERM_RE, regex=True)] = "short_term"
     kind[~sale & (t.str.contains(TAKEOVER_RE, regex=True) | takeover_cat)] = "takeover"
+    kind[~sale & t.str.contains(ROOM_RE, regex=True)] = "room"
     kind[sale & t.str.contains(ENCUMBERED_RE, regex=True)] = "encumbered"
+    kind[t.str.contains(ABROAD_RE, regex=True) | street.str.contains(ABROAD_RE, regex=True)] = "abroad"
     return kind
 
 
@@ -206,13 +232,19 @@ def add_features(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def flat_key(df: pd.DataFrame, with_price: bool = True) -> pd.Series:
+    """Identity of a flat: point (4 decimals, ~10 m), rooms, m2 and, if `with_price`,
+    the price rounded to 10. Rows with the same key are one flat listed more than once."""
+    parts = [df["latitude"].round(4), df["longitude"].round(4), df["rooms"], df["living_space_m2"]]
+    if with_price:
+        parts.append(df["price"].round(-1))
+    return pd.Series(["|".join(t) for t in zip(*(p.map(str) for p in parts))], index=df.index, dtype=object)
+
+
 def dup_groups(df: pd.DataFrame) -> np.ndarray:
-    """Group id per row; rows with the same coords, rooms, m2 and rent are one flat
-    listed more than once (kept in the same CV fold, never each other's comparable)."""
-    key = pd.DataFrame({
-        "la": df["latitude"].round(4), "lo": df["longitude"].round(4), "r": df["rooms"],
-        "m": df["living_space_m2"], "p": df["price"].round(-1),
-    }).apply(lambda r: "|".join(map(str, r)), axis=1)
+    """Group id per row (see flat_key): duplicates are kept in the same CV fold and
+    are never each other's comparable."""
+    key = flat_key(df)
     no_coords = (df["latitude"].isna() | df["longitude"].isna()).to_numpy()
     codes = pd.factorize(key)[0].astype(np.int64)
     codes[no_coords] = -1 - np.arange(int(no_coords.sum()))  # no coords: never grouped
@@ -334,8 +366,11 @@ def hedonic_oof(df: pd.DataFrame, train: np.ndarray, predict: np.ndarray, with_m
 
 def comps_estimate(df: pd.DataFrame, pool: np.ndarray, target: np.ndarray, with_m2: bool, size_coef: float,
                    groups: np.ndarray, k: int = COMPS_K, max_dist: float = COMPS_MAX_DIST,
-                   min_n: int = COMPS_MIN) -> tuple[np.ndarray, np.ndarray, list[list[str]]]:
+                   min_n: int = COMPS_MIN, base: np.ndarray | None = None
+                   ) -> tuple[np.ndarray, np.ndarray, list[list[str]]]:
     """Comparables estimate of log fair rent for `target` rows (see module doc).
+    With `base` (log hedonic estimates), base_i + median_j (log rent_j - base_j)
+    instead: the neighbours' misses correct the model, which already handles size.
     Returns (log_pred (NaN if < min_n comps), n_comps, keys of the 5 nearest)."""
     n = len(df)
     pred = np.full(n, np.nan)
@@ -354,6 +389,8 @@ def comps_estimate(df: pd.DataFrame, pool: np.ndarray, target: np.ndarray, with_
         feats.append(size / COMPS_SCALE["rooms"])
     Z = np.column_stack(feats)
     ok = np.isfinite(Z).all(axis=1)
+    if base is not None:
+        ok &= np.isfinite(base)
     pool = pool & ok
     tgt = np.flatnonzero(target & ok)
     pidx = np.flatnonzero(pool)
@@ -371,7 +408,10 @@ def comps_estimate(df: pd.DataFrame, pool: np.ndarray, target: np.ndarray, with_
         if len(order) < min_n:
             continue
         j = pidx[order]
-        pred[i] = float(np.median(y[j] + size_coef * (size[i] - size[j])))
+        if base is None:
+            pred[i] = float(np.median(y[j] + size_coef * (size[i] - size[j])))
+        else:
+            pred[i] = float(base[i] + np.median(y[j] - base[j]))
         keys[i] = [str(x) for x in key_col[j[:5]]]
     return pred, ncomp, keys
 
@@ -405,13 +445,41 @@ def _median_fallback(df: pd.DataFrame, mask: pd.Series) -> pd.Series:
     return out
 
 
-def prepare(df: pd.DataFrame) -> tuple[pd.DataFrame, _Ctx, np.ndarray, np.ndarray]:
-    """Columns, features, area levels, duplicate groups and CV folds."""
+def prepare(df: pd.DataFrame, seed: int = CV_SEED) -> tuple[pd.DataFrame, _Ctx, np.ndarray, np.ndarray]:
+    """Columns, features, area levels, duplicate groups and CV folds (`seed`: fold split)."""
     df = add_features(_ensure_cols(df)).reset_index(drop=True)
     df["_area_fe"], _ = _area_levels(df)
     ctx = _context(df)
     groups = dup_groups(df)
-    return df, ctx, groups, cv_folds(groups)
+    return df, ctx, groups, cv_folds(groups, seed=seed)
+
+
+def _flag(df: pd.DataFrame, col: str) -> np.ndarray:
+    """Boolean column as an array (all False when absent)."""
+    return df[col].fillna(False).astype(bool).to_numpy() if col in df.columns else np.zeros(len(df), bool)
+
+
+@dataclass(frozen=True)
+class Masks:
+    """Row roles of a prepared frame (see fit_fair_price)."""
+
+    has_m2: np.ndarray  # priced (or predict-only) rows with living space
+    has_rooms: np.ndarray  # priced (or predict-only) rows with rooms
+    train: np.ndarray  # rows the model may learn from (spec.exclude_kinds: regular kinds only)
+    scored: np.ndarray  # rows whose CV error is reported: regular, trusted, published
+
+
+def masks(df: pd.DataFrame, spec: ModelSpec) -> Masks:
+    """`_predict_only` rows get an estimate but never train; `data_suspect` rows
+    neither train nor count; `_train_only` rows train but do not count."""
+    predict_only = _flag(df, "_predict_only")
+    price_ok = df["price"].notna().to_numpy() | predict_only
+    regular = (df["listing_kind"] == "regular").to_numpy()
+    trusted = ~_flag(df, "data_suspect") & ~predict_only
+    train = (regular if spec.exclude_kinds else np.ones(len(df), bool)) & trusted
+    return Masks(has_m2=df["living_space_m2"].notna().to_numpy() & price_ok,
+                 has_rooms=df["rooms"].notna().to_numpy() & price_ok,
+                 train=train, scored=regular & trusted & ~_flag(df, "_train_only"))
 
 
 def _provisional_suspicious(df: pd.DataFrame, log_pred: np.ndarray,
@@ -479,11 +547,18 @@ def estimate_class(df: pd.DataFrame, ctx: _Ctx, groups: np.ndarray, folds: np.nd
         return float(np.sqrt(max(rmse ** 2 - tau2, SIGMA_FLOOR ** 2)))
 
     out["sigma"]["hedonic"] = err_sigma(sig_h)
+    if spec.comps_on == "residual":
+        # The blend uses the neighbours' misses; the raw comparables above only split the error.
+        c, _, _ = comps_estimate(df, pool, predict, with_m2, size_coef, groups, base=h)
+        both = eval_mask & np.isfinite(c) & np.isfinite(h)
+        out["cv"]["comps"] = _metrics(y[both], c[both])
+        out["cv"]["hedonic_on_comps_rows"] = _metrics(y[both], h[both])
     if g and spec.comps:
         if spec.blend == "grubbs":
             wh, wc = 1 / g["var_h"], 1 / g["var_c"]
-        else:
-            wh, wc = 1 / g["mse_h"], 1 / g["mse_c"]
+        else:  # inverse CV MSE of the estimates actually blended
+            wh = 1 / out["cv"]["hedonic_on_comps_rows"]["rmse_log"] ** 2
+            wc = 1 / out["cv"]["comps"]["rmse_log"] ** 2
         w = wh / (wh + wc)
         blend = np.where(np.isfinite(c) & np.isfinite(h), w * h + (1 - w) * c, h)
         m_blend = _metrics(y[both], blend[both])
@@ -518,17 +593,11 @@ def fit_fair_price(df: pd.DataFrame, min_listings: int = 30, spec: ModelSpec | N
     spec = spec or ModelSpec()
     df, ctx, groups, folds = prepare(df)
     n = len(df)
-    predict_only = (df["_predict_only"].fillna(False).astype(bool).to_numpy()
-                    if "_predict_only" in df.columns else np.zeros(n, bool))
-    price_ok = df["price"].notna().to_numpy() | predict_only
-    has_m2 = df["living_space_m2"].notna().to_numpy() & price_ok
-    has_rooms = df["rooms"].notna().to_numpy() & price_ok
-    regular = (df["listing_kind"] == "regular").to_numpy() if spec.exclude_kinds else np.ones(n, bool)
     # Rows whose data looks perturbed (flatprice.quality) never train the model or
     # serve as comparables (the comparables pool is a subset of the training rows).
-    data_suspect = (df["data_suspect"].fillna(False).astype(bool).to_numpy()
-                    if "data_suspect" in df.columns else np.zeros(n, bool))
-    regular = regular & ~data_suspect & ~predict_only
+    mk = masks(df, spec)
+    has_m2, has_rooms = mk.has_m2, mk.has_rooms
+    data_suspect = _flag(df, "data_suspect")
 
     logp = np.full(n, np.nan)
     sigma = np.full(n, np.nan)
@@ -559,9 +628,9 @@ def fit_fair_price(df: pd.DataFrame, min_listings: int = 30, spec: ModelSpec | N
                 "coefs": res["coefs"], "cv": res["cv"], "sigma": res["sigma"], "tau2": res["tau2"],
                 "blend_weight_hedonic": res.get("blend_weight_hedonic")}
 
-    train_hi = has_m2 & regular
+    train_hi = has_m2 & mk.train
     if train_hi.sum() >= min_listings:
-        res = estimate_class(df, ctx, groups, folds, spec, True, train_hi, has_m2, train_hi,
+        res = estimate_class(df, ctx, groups, folds, spec, True, train_hi, has_m2, has_m2 & mk.scored,
                              scam_max_price=scam_max_price)
         apply(res, has_m2, "high")
         s = summary(res)
@@ -569,10 +638,11 @@ def fit_fair_price(df: pd.DataFrame, min_listings: int = 30, spec: ModelSpec | N
         info["high"] = s
         info["sigma"]["high"], info["tau2"]["high"] = res["sigma"], res["tau2"]
         need = ~has_m2 & has_rooms
-        train_lo = has_rooms & regular
+        train_lo = has_rooms & mk.train
         if need.any() and train_lo.sum() >= min_listings:
             # sigma from the rows the fallback actually serves (no m2) when there are enough
-            ev = train_lo & ~has_m2 if (train_lo & ~has_m2).sum() >= 30 else train_lo
+            ev = has_rooms & mk.scored & ~has_m2
+            ev = ev if ev.sum() >= 30 else has_rooms & mk.scored
             res = estimate_class(df, ctx, groups, folds, spec, False, train_lo, need, ev,
                                  tau2_override=info["tau2"]["high"], scam_max_price=scam_max_price)
             apply(res, need, "low")

@@ -178,6 +178,7 @@ scoring:
     price_drop: 0.10          # rent reduced since first seen
     market_time: 0.10         # long time on market -> negotiable
   min_listings_for_model: 30
+  history_days: 90            # delisted ads seen in the last 90 days also train the model
 
 # Scoring of flats for sale. Same components, plus `yield`: the gross yield
 # (estimated rent from the rent model x 12 / price). The tax delta is not added
@@ -190,6 +191,7 @@ scoring_buy:
     price_drop: 0.10
     market_time: 0.10
   min_listings_for_model: 30
+  history_days: 90
 
 # Data-quality rules (flatprice/quality.py). Homegate's anti-bot system has been
 # seen serving perturbed data to suspected bots: rent x1.366, one more room,

@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from flatprice.analysis.clean import _to_bool, clean
-from flatprice.analysis.fair_price import fit_fair_price
+from flatprice.analysis.fair_price import fit_fair_price, flat_key
 from flatprice.analysis.score import score
 from flatprice.offers import OfferProfile, profile
 
@@ -137,6 +137,37 @@ def _prepare(frame: pd.DataFrame, active_only: bool, offer_type: str) -> tuple[p
     return df, dedup_info, n_input
 
 
+def with_history(df: pd.DataFrame, frame: pd.DataFrame, offer_type: str, days: int) -> pd.DataFrame:
+    """`df` (the prepared active listings) plus, marked ``_train_only``, the listings
+    of `frame` delisted within `days` days of the newest sighting.
+
+    They widen the fair-price model's training data and comparables pool but are
+    never published. A delisted ad of a flat that is still listed (same point,
+    rooms and m2, often relisted under a new id) is left out: it adds nothing and
+    would be that flat's own comparable.
+    """
+    df = df.assign(_train_only=False)
+    if days <= 0 or df.empty or "active" not in frame.columns or "last_seen" not in frame.columns:
+        return df
+    inactive = frame[~frame["active"].map(_to_bool)]
+    seen = pd.to_datetime(frame["last_seen"], utc=True, errors="coerce")
+    recent = pd.to_datetime(inactive["last_seen"], utc=True, errors="coerce") >= seen.max() - pd.Timedelta(days=days)
+    inactive = inactive[recent.fillna(False).to_numpy()]
+    if inactive.empty:
+        return df
+    hist, _, _ = _prepare(inactive, False, offer_type)
+    if hist.empty:
+        return df
+    hist = hist[~flat_key(hist, with_price=False).isin(set(flat_key(df, with_price=False)))]
+    keep = [c for c in df.columns if c in hist.columns]
+    return pd.concat([df, hist[keep].assign(_train_only=True)], ignore_index=True)
+
+
+def _published(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop the train-only history rows of with_history (fit_fair_price keeps row order)."""
+    return df[~df["_train_only"]].drop(columns="_train_only").reset_index(drop=True)
+
+
 def estimate_rent(df: pd.DataFrame, rent_frame: pd.DataFrame | None, config,
                   active_only: bool = True) -> tuple[pd.DataFrame, dict]:
     """Estimated monthly gross rent of flats for sale (from the rent model fit on
@@ -149,13 +180,16 @@ def estimate_rent(df: pd.DataFrame, rent_frame: pd.DataFrame | None, config,
     info: dict = {"n_rentals": 0}
     if rent_frame is None or rent_frame.empty or df.empty:
         return df, info
-    rents, _, _ = _prepare(_of_type(rent_frame, "rent"), active_only, "rent")
+    rent_rows = _of_type(rent_frame, "rent")
+    rents, _, _ = _prepare(rent_rows, active_only, "rent")
     info["n_rentals"] = int(len(rents))
     if rents.empty:
         return df, info
+    rents = with_history(rents, rent_rows, "rent", config.scoring.history_days if active_only else 0)
+    info["n_rentals_history"] = int(rents["_train_only"].sum())
     rents = rents.assign(_predict_only=False)
     targets = df.assign(price=np.nan, price_net=np.nan, chf_per_m2=np.nan, data_suspect=False,
-                        _predict_only=True)
+                        _predict_only=True, _train_only=False)
     keep = [c for c in rents.columns if c in targets.columns]
     combined = pd.concat([rents, targets[keep]], ignore_index=True)
     out, model = fit_fair_price(combined, min_listings=config.scoring.min_listings_for_model)
@@ -187,14 +221,19 @@ def analyze(frame: pd.DataFrame, config, active_only: bool = True, offer_type: s
     if prof.is_buy and rent_frame is None:
         rent_frame = frame
     scoring_cfg = scoring_for(config, offer_type)
-    df, dedup_info, n_input = _prepare(_of_type(frame, offer_type), active_only, offer_type)
+    rows = _of_type(frame, offer_type)
+    df, dedup_info, n_input = _prepare(rows, active_only, offer_type)
     n_clean = int(len(df))
     if n_clean == 0:
         raise ValueError(
             f"No usable {offer_type} listings after cleaning ({n_input} in input, active_only={active_only})."
         )
+    df = with_history(df, rows, offer_type, scoring_cfg.history_days if active_only else 0)
+    n_history = int(df["_train_only"].sum())
     df, model_info = fit_fair_price(df, min_listings=scoring_cfg.min_listings_for_model,
                                    scam_max_price=prof.scam_max_price)
+    df = _published(df)
+    model_info["n_history"] = n_history
     rent_info = None
     if prof.is_buy:
         df, rent_info = estimate_rent(df, rent_frame, config, active_only)

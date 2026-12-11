@@ -57,6 +57,9 @@ class TaxProfileConfig(BaseModel):
 class ScoringConfig(BaseModel):
     weights: dict[str, float] = Field(default_factory=lambda: dict(RENT.default_weights))
     min_listings_for_model: int = 30
+    # Delisted listings last seen within this many days also train the fair-price model
+    # (never published); 0 = active listings only. See flatprice.analysis.pipeline.
+    history_days: int = 90
 
 
 class QualityConfig(BaseModel):
