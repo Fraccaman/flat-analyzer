@@ -69,49 +69,100 @@
           <label class="search">
             <span class="sr-only">Search</span>
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            <input type="search" name="q" placeholder="Search title or street">
+            <input type="search" name="q" placeholder="Search title, street or town">
           </label>
-          <label class="inline">Deal
-            <select name="verdict_min" aria-label="Minimum deal verdict">
-              <option value="">any price</option>
-              <option value="great">Great only</option>
-              <option value="good">Good or better</option>
-              <option value="fair">Fair or better</option>
-              <option value="pricey">Hide overpriced</option>
-            </select>
-          </label>
-          <label class="inline">Sort
-            <select id="sort-select" aria-label="Sort listings by"></select>
-          </label>
+          <div class="sort-ctl">
+            <label for="sort-select" class="sr-only">Sort listings by</label>
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <select id="sort-select"></select>
+            <button type="button" class="sort-dir" id="sort-dir" aria-label="Sort direction" title="Sort direction"></button>
+          </div>
+          <button type="button" class="filter-btn" id="filter-btn" aria-expanded="false" aria-controls="filter-panel">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            Filters <span class="count-badge" id="filter-count" hidden></span>
+          </button>
         </div>
 
-        <details class="panel">
-          <summary>More filters</summary>
-          <div class="grid">
-            <label><span class="t-price">Rent</span> min <input type="number" name="price_min" min="0" step="50" inputmode="numeric"></label>
-            <label><span class="t-price">Rent</span> max <input type="number" name="price_max" min="0" step="50" inputmode="numeric"></label>
-            <label>Rooms ≥ <input type="number" name="rooms_min" min="0" step="0.5" inputmode="decimal"></label>
-            <label>m² ≥ <input type="number" name="m2_min" min="0" step="5" inputmode="numeric"></label>
-            <label class="rent-only">Furnished
-              <select name="furnished">
-                <option value="any">any</option>
-                <option value="yes">yes</option>
-                <option value="no">no</option>
-              </select>
-            </label>
-            <label class="check"><input type="checkbox" name="hide_suspicious" checked> Hide suspicious</label>
-            <label class="check"><input type="checkbox" name="in_view"> Only in map view</label>
-            <label class="check"><input type="checkbox" name="show_munis" checked> Municipality layer</label>
-            <fieldset class="munis" id="portal-filter" hidden>
-              <legend>Portals</legend>
-              <div id="portal-list" class="muni-list"></div>
-            </fieldset>
-            <fieldset class="munis">
-              <legend>Municipalities <button type="button" class="link" id="munis-all">all</button> · <button type="button" class="link" id="munis-none">none</button></legend>
+        <fieldset class="seg verdict-seg" id="verdict-seg">
+          <legend class="sr-only">Deal verdict</legend>
+          <label><input type="radio" name="verdict_min" value="" checked><span>All <i data-n=""></i></span></label>
+          <label class="seg-great"><input type="radio" name="verdict_min" value="great"><span><b class="dot"></b>Great <i data-n="great"></i></span></label>
+          <label class="seg-good"><input type="radio" name="verdict_min" value="good"><span><b class="dot"></b>Good+ <i data-n="good"></i></span></label>
+          <label class="seg-fair"><input type="radio" name="verdict_min" value="fair"><span><b class="dot"></b>Fair+ <i data-n="fair"></i></span></label>
+          <label class="seg-pricey"><input type="radio" name="verdict_min" value="pricey" title="Everything except overpriced"><span>No overpriced <i data-n="pricey"></i></span></label>
+        </fieldset>
+
+        <div class="chips" id="active-chips" aria-label="Active filters" hidden></div>
+
+        <div class="filter-panel" id="filter-panel" role="region" aria-label="Filters" hidden>
+          <div class="fp-grid">
+            <section class="fp-sec">
+              <h3><span class="t-price">Rent</span> (CHF<span class="t-per">/mo</span>)</h3>
+              <div class="range">
+                <label><span class="sr-only">Minimum</span><input type="number" name="price_min" min="0" step="50" inputmode="numeric" placeholder="Min"></label>
+                <span class="dash" aria-hidden="true">–</span>
+                <label><span class="sr-only">Maximum</span><input type="number" name="price_max" min="0" step="50" inputmode="numeric" placeholder="Max"></label>
+              </div>
+            </section>
+            <section class="fp-sec">
+              <h3>Living space</h3>
+              <label class="unit"><span class="sr-only">Minimum m²</span><input type="number" name="m2_min" min="0" step="5" inputmode="numeric" placeholder="Min"><span>m²</span></label>
+            </section>
+            <section class="fp-sec fp-wide">
+              <h3>Rooms</h3>
+              <fieldset class="seg seg-sm">
+                <legend class="sr-only">Minimum rooms</legend>
+                <label><input type="radio" name="rooms_min" value="" checked><span>Any</span></label>
+                <label><input type="radio" name="rooms_min" value="1"><span>1+</span></label>
+                <label><input type="radio" name="rooms_min" value="2"><span>2+</span></label>
+                <label><input type="radio" name="rooms_min" value="3"><span>3+</span></label>
+                <label><input type="radio" name="rooms_min" value="4"><span>4+</span></label>
+                <label><input type="radio" name="rooms_min" value="5"><span>5+</span></label>
+              </fieldset>
+            </section>
+            <section class="fp-sec rent-only">
+              <h3>Furnished</h3>
+              <fieldset class="seg seg-sm">
+                <legend class="sr-only">Furnished</legend>
+                <label><input type="radio" name="furnished" value="any" checked><span>Any</span></label>
+                <label><input type="radio" name="furnished" value="yes"><span>Yes</span></label>
+                <label><input type="radio" name="furnished" value="no"><span>No</span></label>
+              </fieldset>
+            </section>
+            <section class="fp-sec" id="portal-filter" hidden>
+              <h3>Portals</h3>
+              <div id="portal-list" class="pills"></div>
+            </section>
+            <section class="fp-sec fp-wide">
+              <h3>Show</h3>
+              <div class="switches">
+                <label class="switch"><input type="checkbox" name="hide_suspicious" checked><span class="track" aria-hidden="true"></span>Hide suspicious listings</label>
+                <label class="switch"><input type="checkbox" name="in_view"><span class="track" aria-hidden="true"></span>Only what the map shows</label>
+                <label class="switch"><input type="checkbox" name="show_munis" checked><span class="track" aria-hidden="true"></span>Tax layer on map</label>
+              </div>
+            </section>
+            <section class="fp-sec fp-wide munis">
+              <div class="munis-h">
+                <h3>Municipalities <span class="hint" id="muni-sel"></span></h3>
+                <div class="munis-act">
+                  <button type="button" class="link" id="munis-all">All</button>
+                  <button type="button" class="link" id="munis-none">None</button>
+                  <button type="button" class="link" id="munis-invert">Invert</button>
+                </div>
+              </div>
+              <label class="search muni-search">
+                <span class="sr-only">Find a municipality</span>
+                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <input type="search" id="muni-q" placeholder="Find a municipality">
+              </label>
               <div id="muni-list" class="muni-list"></div>
-            </fieldset>
+            </section>
           </div>
-        </details>
+          <div class="fp-foot">
+            <button type="button" class="link" id="clear-filters">Clear all filters</button>
+            <button type="button" class="primary" id="filter-done">Show <span id="filter-done-n"></span> results</button>
+          </div>
+        </div>
       </form>
 
       <details class="panel">

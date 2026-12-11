@@ -278,6 +278,98 @@ function passes(l, f) {
   return true;
 }
 
+/* ---------- filter bar: verdict counts, active-filter chips, panel ---------- */
+const VERDICT_OPTS = ["", "great", "good", "fair", "pricey"];
+const VERDICT_CHIP = { great: "Great deals", good: "Good deals or better", fair: "Fair or better", pricey: "No overpriced" };
+/** Listings each verdict option would show, given every other filter (and the map view). */
+function verdictCounts(f, bounds) {
+  const n = Object.fromEntries(VERDICT_OPTS.map((v) => [v, 0]));
+  const g = { ...f, verdict_min: "" };
+  for (const l of state.listings) {
+    if (!passes(l, g) || (bounds && !(l._latlng && bounds.contains(l._latlng)))) continue;
+    for (const v of VERDICT_OPTS) if (meetsVerdict(l, v)) n[v]++;
+  }
+  return n;
+}
+function compactPrice(v) {
+  if (!OFFER.buy) return chf(v);
+  return v >= 1e6 ? `${nf1.format(v / 1e6)}M` : v >= 1e3 ? `${nf0.format(v / 1e3)}k` : chf(v);
+}
+/** [{id, label}] of the filters that differ from their defaults (the search box excluded). */
+function activeFilters(f) {
+  const out = [];
+  const pl = OFFER.priceLabel;
+  if (f.price_min != null && f.price_max != null) out.push({ id: "price", label: `${pl} ${compactPrice(f.price_min)}–${compactPrice(f.price_max)}` });
+  else if (f.price_min != null) out.push({ id: "price", label: `${pl} ≥ ${compactPrice(f.price_min)}` });
+  else if (f.price_max != null) out.push({ id: "price", label: `${pl} ≤ ${compactPrice(f.price_max)}` });
+  if (f.rooms_min != null) out.push({ id: "rooms_min", label: `${f.rooms_min}+ rooms` });
+  if (f.m2_min != null) out.push({ id: "m2_min", label: `≥ ${chf(f.m2_min)} m²` });
+  if (!OFFER.buy && f.furnished === "yes") out.push({ id: "furnished", label: "Furnished" });
+  if (!OFFER.buy && f.furnished === "no") out.push({ id: "furnished", label: "Unfurnished" });
+  if (!f.hide_suspicious) out.push({ id: "hide_suspicious", label: "Incl. suspicious" });
+  if (f.in_view) out.push({ id: "in_view", label: "In map view" });
+  for (const p of [...state.excludedPortals].sort()) out.push({ id: "portal:" + p, label: `No ${p}` });
+  const allMunis = state.muniNames || [];
+  const ex = state.excludedMunis.size;
+  if (ex) {
+    const kept = allMunis.filter((n) => !state.excludedMunis.has(n));
+    const label = !kept.length ? "No municipality" : kept.length <= 2 ? kept.join(", ") : ex <= 2 ? `Not ${[...state.excludedMunis].join(", ")}` : `${kept.length} of ${allMunis.length} municipalities`;
+    out.push({ id: "munis", label });
+  }
+  return out;
+}
+function renderFilterState(f, bounds) {
+  const counts = verdictCounts(f, bounds);
+  for (const i of document.querySelectorAll("#verdict-seg i[data-n]")) i.textContent = nf0.format(counts[i.dataset.n] ?? 0);
+  const act = activeFilters(f);
+  const badge = $("#filter-count");
+  badge.hidden = !act.length;
+  badge.textContent = String(act.length);
+  $("#filter-btn").classList.toggle("on", act.length > 0);
+  const chips = [...act];
+  if (f.q) chips.unshift({ id: "q", label: `“${f.q}”` });
+  if (f.verdict_min) chips.unshift({ id: "verdict_min", label: VERDICT_CHIP[f.verdict_min] || f.verdict_min });
+  const box = $("#active-chips");
+  box.hidden = !chips.length;
+  box.innerHTML =
+    chips.map((c) => `<button type="button" class="chip" data-clear="${esc(c.id)}" aria-label="Remove filter: ${esc(c.label)}">${esc(c.label)}<span aria-hidden="true">×</span></button>`).join("") +
+    (chips.length > 1 ? `<button type="button" class="link chip-clear" data-clear="*">Clear all</button>` : "");
+  const sel = state.muniNames ? state.muniNames.length - state.excludedMunis.size : 0;
+  $("#muni-sel").textContent = state.muniNames ? `${nf0.format(sel)} of ${nf0.format(state.muniNames.length)}` : "";
+}
+/** Reset one filter (chip id) or all of them ("*") to its default. */
+function clearFilter(id) {
+  const el = $("#filters").elements;
+  const all = id === "*";
+  if (all || id === "q") el.q.value = "";
+  if (all || id === "verdict_min") el.verdict_min.value = "";
+  if (all || id === "price") el.price_min.value = el.price_max.value = "";
+  if (all || id === "rooms_min") el.rooms_min.value = "";
+  if (all || id === "m2_min") el.m2_min.value = "";
+  if (all || id === "furnished") el.furnished.value = "any";
+  if (all || id === "hide_suspicious") el.hide_suspicious.checked = true;
+  if (all || id === "in_view") el.in_view.checked = false;
+  if (all || id === "munis") setMunis(() => true);
+  if (all) state.excludedPortals.clear();
+  else if (id.startsWith("portal:")) state.excludedPortals.delete(id.slice(7));
+  for (const i of document.querySelectorAll("#portal-list input")) i.checked = !state.excludedPortals.has(i.value);
+  state.cap = capStep();
+  renderTable();
+}
+/** Check the municipalities for which keep(name, checked) is true (only those matching the search box). */
+function setMunis(keep, onlyShown = false) {
+  for (const i of document.querySelectorAll("#muni-list input")) {
+    if (onlyShown && i.closest("label").hidden) continue;
+    i.checked = keep(i.value, i.checked);
+    i.checked ? state.excludedMunis.delete(i.value) : state.excludedMunis.add(i.value);
+  }
+}
+function setFilterPanel(open) {
+  $("#filter-panel").hidden = !open;
+  $("#filter-btn").setAttribute("aria-expanded", String(open));
+  if (open) $("#filter-panel").querySelector("input:not([type=radio]), input:checked")?.focus({ preventScroll: true });
+}
+
 /* ---------- sorting ---------- */
 const SORTS = {
   score: { label: "Best score", dir: "desc" },
@@ -318,8 +410,16 @@ function setSort(key, toggle = false) {
   if (toggle && state.sort.key === key) state.sort.dir = state.sort.dir === "asc" ? "desc" : "asc";
   else state.sort = { key, dir: SORTS[key].dir };
   $("#sort-select").value = key;
+  syncSortDir();
   buildHeader();
   renderTable();
+}
+function syncSortDir() {
+  const asc = state.sort.dir === "asc";
+  const b = $("#sort-dir");
+  b.textContent = asc ? "↑" : "↓";
+  b.title = `${asc ? "Ascending" : "Descending"} · click to reverse`;
+  b.setAttribute("aria-label", b.title);
 }
 
 /* ---------- table ---------- */
@@ -465,6 +565,7 @@ function renderTable() {
   let list = state.listings.filter((l) => passes(l, f));
   updateMarkers(list);
   if (bounds) list = list.filter((l) => l._latlng && bounds.contains(l._latlng));
+  renderFilterState(f, bounds);
   state.visible = sortList(list);
   const rows = state.visible.slice(0, state.cap);
   const tpl = document.createElement("template");
@@ -475,7 +576,8 @@ function renderTable() {
   const more = $("#more");
   more.hidden = state.visible.length <= state.cap;
   more.textContent = `Show more (${nf0.format(state.visible.length - state.cap)} remaining)`;
-  $("#count").textContent = `${nf0.format(state.visible.length)} of ${nf0.format(state.listings.length)} listings`;
+  $("#count").textContent = `${nf0.format(state.visible.length)} of ${nf0.format(state.listings.length)} ${OFFER.noun}`;
+  $("#filter-done-n").textContent = nf0.format(state.visible.length);
   renderStats(state.visible);
   renderTopDeals(state.visible);
 }
@@ -1008,8 +1110,9 @@ function buildMuniFilter() {
   const counts = new Map();
   for (const l of state.listings) counts.set(muniName(l), (counts.get(muniName(l)) || 0) + 1);
   const names = [...counts.keys()].sort((a, b) => a.localeCompare(b));
+  state.muniNames = names;
   $("#muni-list").innerHTML = names
-    .map((n) => `<label><input type="checkbox" value="${esc(n)}" checked> ${esc(n)} <span class="hint">${counts.get(n)}</span></label>`)
+    .map((n) => `<label data-name="${esc(n.toLowerCase())}"><input type="checkbox" value="${esc(n)}" checked><span class="nm">${esc(n)}</span><span class="n">${counts.get(n)}</span></label>`)
     .join("");
 }
 
@@ -1021,7 +1124,7 @@ function buildPortalFilter() {
   box.hidden = counts.size < 2;
   $("#portal-list").innerHTML = [...counts.keys()]
     .sort()
-    .map((p) => `<label><input type="checkbox" value="${esc(p)}" checked> ${esc(p)} <span class="hint">${counts.get(p)}</span></label>`)
+    .map((p) => `<label class="pill"><input type="checkbox" value="${esc(p)}" checked><span>${esc(p)} <i>${counts.get(p)}</i></span></label>`)
     .join("");
 }
 
@@ -1079,6 +1182,11 @@ function wire() {
   }, 150);
   $("#filters").addEventListener("input", (e) => {
     if (e.target.id === "sort-select") return;
+    if (e.target.id === "muni-q") {
+      const q = e.target.value.trim().toLowerCase();
+      for (const lab of document.querySelectorAll("#muni-list label")) lab.hidden = !!q && !lab.dataset.name.includes(q);
+      return;
+    }
     if (e.target.name === "show_munis") {
       if (muniLayer) e.target.checked ? muniLayer.addTo(map) : muniLayer.remove();
       return;
@@ -1093,15 +1201,26 @@ function wire() {
   });
   $("#filters").addEventListener("submit", (e) => e.preventDefault());
   $("#sort-select").addEventListener("change", (e) => setSort(e.target.value));
-  const setAll = (on) => {
-    document.querySelectorAll("#muni-list input").forEach((i) => {
-      i.checked = on;
-      on ? state.excludedMunis.delete(i.value) : state.excludedMunis.add(i.value);
-    });
+  // All / None / Invert act on the municipalities the search box shows
+  const munis = (keep) => {
+    setMunis(keep, true);
     refilter();
   };
-  $("#munis-all").addEventListener("click", () => setAll(true));
-  $("#munis-none").addEventListener("click", () => setAll(false));
+  $("#munis-all").addEventListener("click", () => munis(() => true));
+  $("#munis-none").addEventListener("click", () => munis(() => false));
+  $("#munis-invert").addEventListener("click", () => munis((_, on) => !on));
+  $("#sort-dir").addEventListener("click", () => setSort(state.sort.key, true));
+  $("#filter-btn").addEventListener("click", () => setFilterPanel($("#filter-panel").hidden));
+  $("#filter-done").addEventListener("click", () => {
+    setFilterPanel(false);
+    $("#filter-btn").focus({ preventScroll: true });
+    $(".table-head").scrollIntoView({ block: "start", behavior: "smooth" });
+  });
+  $("#clear-filters").addEventListener("click", () => clearFilter("*"));
+  $("#active-chips").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-clear]");
+    if (b) clearFilter(b.dataset.clear);
+  });
 
   $("#settings").addEventListener("input", debounce(onSettingsChange, 120));
   $("#settings").addEventListener("submit", (e) => e.preventDefault());
@@ -1156,6 +1275,10 @@ function wire() {
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (sheetOpen()) closeSheet();
+    else if (!$("#filter-panel").hidden && $("#filter-panel").contains(document.activeElement) && document.activeElement.type !== "search") {
+      setFilterPanel(false);
+      $("#filter-btn").focus();
+    }
     else if (mapFull()) setMapFull(false);
   });
   $("#map-full").addEventListener("click", () => setMapFull(!mapFull()));
@@ -1175,6 +1298,7 @@ function applyModeText() {
   if (OFFER.title) document.title = OFFER.title;
   for (const el of document.querySelectorAll(".t-price")) el.textContent = OFFER.priceLabel;
   for (const name of ["price_min", "price_max"]) $("#filters").elements[name].step = String(OFFER.priceStep);
+  for (const el of document.querySelectorAll(".t-per")) el.textContent = OFFER.per;
   $("#deal-note").textContent = OFFER.dealNote;
   updateModeLinks();
 }
@@ -1222,6 +1346,7 @@ async function main() {
   buildMuniFilter();
   buildPortalFilter();
   buildSortSelect();
+  syncSortDir();
   buildHeader();
   rescore();
   initMap();
