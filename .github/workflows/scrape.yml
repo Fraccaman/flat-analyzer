@@ -92,6 +92,7 @@ jobs:
         if: ${{ !inputs.skip_scrape }}
         env:
           # http://user-...-session-{session}-lifetime-30:pass@host:port ({session}: new id each run)
+          # Used by homegate's browser and by the tutti API (403 from runner IPs otherwise)
           PROXY_URL: ${{ secrets.PROXY_URL }}
           # homegate cookies from a browser that passed DataDome (`just cookies-secret`)
           BROWSER_COOKIES: ${{ secrets.BROWSER_COOKIES }}

@@ -153,8 +153,9 @@ scrape:
   profile_dir: data/browser-profile  # persistent cookies; "" = fresh profile each run
   headless: false             # DataDome blocks headless Chrome
   max_pages_per_search: 50
-  # Bandwidth: PROXY_URL (homegate's browser) is paid per GB; flatfox never uses it
-  # (FLATFOX_PROXY_URL if ever needed). The listings are in the page's HTML, so
+  # Bandwidth: PROXY_URL (homegate's browser and the tutti API, which blocks
+  # datacenter IPs) is paid per GB; flatfox never uses it (FLATFOX_PROXY_URL if
+  # ever needed; TUTTI_PROXY_URL overrides tutti's, "direct" = none). The listings are in the page's HTML, so
   # no images and no fonts / media / trackers (blocked_url_patterns, see config.py).
   block_resources: true
   disk_cache_mb: 100          # Chrome cache cap; the profile is kept between CI runs

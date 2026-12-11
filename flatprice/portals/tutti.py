@@ -1,7 +1,8 @@
 """Tutti.ch adapter (rentals and flats for sale, plain HTTP: no browser needed).
 
 Tutti is a general classifieds site (SMG). Its web app talks to a GraphQL API
-(verified Dec 2026; no anti-bot, no cookie or CSRF token needed):
+(verified Dec 2026; no cookie or CSRF token needed, but datacenter IPs
+such as GitHub's runners get HTTP 403, so it goes through PROXY_URL; see `_proxy_url`):
 
     POST https://www.tutti.ch/api/v10/graphql
     headers X-Tutti-Hash: <uuid4>, X-Tutti-Source, X-Tutti-Client-Identifier
@@ -45,6 +46,7 @@ masked as "Internal Server Error".
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 import uuid
@@ -57,6 +59,7 @@ from flatprice.portals import adtext
 from flatprice.portals.base import ScrapeError
 from flatprice.portals.common import municipality_regions, num, passes_filters, positive
 from flatprice.portals.http import PoliteClient, Retry
+from flatprice.proxy import proxy_url
 
 BASE = "https://www.tutti.ch"
 GRAPHQL_PATH = "/api/v10/graphql"
@@ -255,6 +258,20 @@ def collapse_reposts(listings: list[Listing]) -> list[Listing]:
 # HTTP
 # --------------------------------------------------------------------------- #
 
+def _proxy_url() -> Optional[str]:
+    """Proxy for the tutti API: TUTTI_PROXY_URL, else the browser's PROXY_URL.
+
+    Tutti answers 403 to GitHub's datacenter IPs (Dec 2026), so CI goes through
+    the residential proxy. "{session}" gets a new random id (flatprice.proxy).
+    TUTTI_PROXY_URL=direct skips the proxy even when PROXY_URL is set.
+    """
+    raw = os.environ.get("TUTTI_PROXY_URL") or os.environ.get("PROXY_URL")
+    if not raw or raw.strip().lower() == "direct":
+        return None
+    url = proxy_url(raw.strip())
+    return url if "://" in url else "http://" + url
+
+
 class GraphQLClient(PoliteClient):
     """tutti.ch's GraphQL API, with the headers of its web app."""
 
@@ -269,6 +286,7 @@ class GraphQLClient(PoliteClient):
              "X-Tutti-Source": "web 1.0.0",
              "X-Tutti-Client-Identifier": "web/1.0.0+env-prod"},
             label, delay=delay, retries=retries, backoff_s=backoff_s, timeout_s=timeout_s,
+            proxy=_proxy_url(),
         )
 
     def _data(self, r) -> dict:

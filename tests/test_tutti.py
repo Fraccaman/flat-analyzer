@@ -357,3 +357,19 @@ def test_cache_is_keyed_by_locality_and_offer():
     assert cache.get(("geo-canton-ticino", "buy"), 60) is None
     assert cache.get(("geo-city-lugano", "rent"), 60) is None
     assert cache.get(("geo-canton-ticino", "rent"), 0) is None  # expired
+
+
+def test_proxy_env(monkeypatch):
+    from flatprice.portals.tutti import _proxy_url
+
+    monkeypatch.delenv("TUTTI_PROXY_URL", raising=False)
+    monkeypatch.delenv("PROXY_URL", raising=False)
+    assert _proxy_url() is None
+    # the browser's proxy is used: tutti blocks datacenter IPs
+    monkeypatch.setenv("PROXY_URL", "http://user-session-{session}:pw@paid:8080")
+    url = _proxy_url()
+    assert url.startswith("http://user-session-") and url.endswith(":pw@paid:8080") and "{session}" not in url
+    monkeypatch.setenv("TUTTI_PROXY_URL", "user:pw@host:8080")
+    assert _proxy_url() == "http://user:pw@host:8080"
+    monkeypatch.setenv("TUTTI_PROXY_URL", "direct")
+    assert _proxy_url() is None
