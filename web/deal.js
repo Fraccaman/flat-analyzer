@@ -28,6 +28,8 @@ export const VERDICT_BY_ID = Object.fromEntries(VERDICTS.map((v) => [v.id, v]));
 export const KINDS = {
   takeover: { label: "Takeover", title: "Lease takeover (subentro): the current tenant looks for a successor. Not used to train the model." },
   short_term: { label: "Short-term", title: "Temporary / short-stay rental, usually priced differently. Not used to train the model." },
+  room: { label: "Room", title: "A room in a shared flat, priced per room. Not used to train the model." },
+  abroad: { label: "Italy", title: "The ad places the flat in Italy (listed under a Swiss town). Not used to train the model." },
   encumbered: { label: "Encumbered", title: "Bare ownership, usufruct, life annuity or auction: not a plain sale. Not used to train the model." },
 };
 
@@ -119,7 +121,8 @@ export function divergingBar(pct, clamp = 40) {
   return { left: c < 0 ? 50 - w : 50, width: w, side: c < 0 ? "left" : c > 0 ? "right" : "none", clamped: Math.abs(pct) > clamp };
 }
 
-const isRegular = (l) => !l.listing_kind || l.listing_kind === "regular";
+/** Plain flat the model prices (not a takeover, short stay, ...). */
+export const isRegular = (l) => !l.listing_kind || l.listing_kind === "regular";
 
 /**
  * Best `n` listings by score: non-suspicious with a score and a positive (shrunk)

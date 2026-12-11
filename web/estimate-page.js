@@ -7,7 +7,7 @@ import { estimate, compsPool, municipalityAt, areaFor, distCenterKm, distLakeKm 
 import { OFFERS, offerHref } from "./offers.js";
 import { makeTaxCalculator, tablesUsable } from "./tax.js";
 import { initThemeButton } from "./theme.js";
-import { $, isNum, nf0, nf1, esc, safeUrl, osmMap, storedTaxProfile } from "./ui.js";
+import { $, isNum, nf0, nf1, esc, safeUrl, osmMap, storedTaxProfile, loadJson } from "./ui.js";
 
 /* global L */
 const NOMINATIM = "https://nominatim.openstreetmap.org/search";
@@ -37,11 +37,6 @@ const money = (v, offer) => (isNum(v) ? `CHF ${nf0.format(roundPrice(v, offer))}
 const plain = (v) => (isNum(v) ? `CHF ${nf0.format(Math.round(v))}` : "–"); // an ad's own price
 
 /* ---------- data ---------- */
-async function loadJson(url) {
-  const r = await fetch(url, { cache: "no-cache" });
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-  return r.json();
-}
 /** The data file of `offer` (fetched once). */
 function dataFor(offer) {
   state.data[offer] ??= loadJson(OFFERS[offer].dataFile).then((d) => {

@@ -1,6 +1,6 @@
-// Helpers shared by the two pages (app.js: index.html, estimate-page.js: estimate.html):
-// number / text formatting, the phone breakpoint, the OpenStreetMap base map and
-// the settings kept in localStorage.
+// Helpers shared by the pages (app.js: index.html, estimate-page.js: estimate.html,
+// insights.js: insights.html): number / text formatting, loading the data files,
+// the phone breakpoint, the OpenStreetMap base map and the settings kept in localStorage.
 
 /* global L */
 
@@ -16,6 +16,14 @@ export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 /** The URL if it is http(s), else null (ads come from scraped data). */
 export const safeUrl = (u) => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : null);
+
+/* ---------- data ---------- */
+/** Fetch and parse a JSON file of the site, bypassing the HTTP cache's stale copy. */
+export async function loadJson(url) {
+  const r = await fetch(url, { cache: "no-cache" });
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return r.json();
+}
 
 /* ---------- layout ---------- */
 // Same breakpoint as style.css: phones get bottom sheets / bars and maps that do not trap the scroll.
