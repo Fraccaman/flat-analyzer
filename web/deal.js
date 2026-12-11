@@ -124,20 +124,6 @@ export function divergingBar(pct, clamp = 40) {
 /** Plain flat the model prices (not a takeover, short stay, ...). */
 export const isRegular = (l) => !l.listing_kind || l.listing_kind === "regular";
 
-/**
- * Best `n` listings by score: non-suspicious with a score and a positive (shrunk)
- * saving. Low-confidence estimates and takeover / short-term ads only fill
- * remaining slots.
- */
-export function topDeals(listings, n = 6) {
-  const saving = (l) => (isNum(l.saving_adj) ? l.saving_adj : l.saving);
-  const pool = listings.filter((l) => !l.suspicious && isNum(l.score) && isNum(saving(l)) && saving(l) > 0);
-  const byScore = (a, b) => b.score - a.score;
-  const sure = pool.filter((l) => l.model_confidence !== "low" && isRegular(l)).sort(byScore);
-  const rest = pool.filter((l) => l.model_confidence === "low" || !isRegular(l)).sort(byScore);
-  return [...sure, ...rest].slice(0, n);
-}
-
 /** Median of the finite numbers in `values` (null when none). */
 export function median(values) {
   const v = values.filter(isNum).sort((a, b) => a - b);

@@ -107,13 +107,13 @@ export function verdictCounts(ls) {
   return { counts, judged: Object.values(counts).reduce((a, b) => a + b, 0) };
 }
 
-/** Median CHF/m² and count per model area (quarter or municipality). */
+/** Count, median price and median CHF/m² per model area (quarter or municipality). */
 function areaStats(ls) {
   const byArea = groupBy(
     ls.filter((l) => isNum(l.chf_per_m2)),
     (l) => l.area || null,
   );
-  return new Map([...byArea].map(([a, xs]) => [a, { n: xs.length, m2price: medianOf(xs, "chf_per_m2") }]));
+  return new Map([...byArea].map(([a, xs]) => [a, { n: xs.length, price: medianOf(xs, "price"), m2price: medianOf(xs, "chf_per_m2") }]));
 }
 
 /** `fn(lat, lon)` for a listing with coordinates, else null. */
@@ -157,6 +157,25 @@ export function rentVsBuy(rent, buy) {
     if (isNum(years)) rows.push({ area, rent: r, buy: b, years, yieldPct: 100 / years });
   }
   return rows.sort((a, b) => a.years - b.years);
+}
+
+/**
+ * Every area with at least MIN_AREA_N listings of some offer type, busiest first:
+ * {area, rent, buy, n} with rent / buy = its areaStats entry, null when too few.
+ * `s`: offer id -> summarize() output (either may be missing).
+ */
+export function areaPrices(s) {
+  const side = (o, a) => {
+    const r = s[o]?.areas.get(a);
+    return r && r.n >= MIN_AREA_N ? r : null;
+  };
+  const areas = new Set([...(s.rent?.areas.keys() ?? []), ...(s.buy?.areas.keys() ?? [])]);
+  return [...areas]
+    .filter((a) => a != null)
+    .map((area) => ({ area, rent: side("rent", area), buy: side("buy", area) }))
+    .filter((r) => r.rent || r.buy)
+    .map((r) => ({ ...r, n: (r.rent?.n ?? 0) + (r.buy?.n ?? 0) }))
+    .sort((a, b) => b.n - a.n || a.area.localeCompare(b.area));
 }
 
 /* ---------- what the model pays for ---------- */
@@ -212,3 +231,27 @@ export function taxByMunicipality(datas) {
   }
   return [...rows.values()].sort((a, b) => a.delta - b.delta);
 }
+
+/* ---------- our database ---------- */
+
+/**
+ * Weekly new / gone ads of every offer type on one timeline, oldest first:
+ * `{weeks: [{week, by: {offer: {new, gone, first?}}}], max}`. `dbs`: offer id ->
+ * stats.database. `max` (>= 1) scales the bars; it skips each offer's first
+ * tracked week, which counts every ad already online as new.
+ */
+export function databaseFlow(dbs) {
+  const byWeek = new Map();
+  let max = 1;
+  for (const [offer, db] of Object.entries(dbs)) {
+    for (const w of db?.weeks || []) {
+      if (!byWeek.has(w.week)) byWeek.set(w.week, { week: w.week, by: {} });
+      byWeek.get(w.week).by[offer] = w;
+      if (!w.first) max = Math.max(max, w.new, w.gone);
+    }
+  }
+  return { weeks: [...byWeek.values()].sort((a, b) => a.week.localeCompare(b.week)), max };
+}
+
+/** Portal names over every offer type, in the order first met (busiest first per type). */
+export const databasePortals = (dbs) => [...new Set(Object.values(dbs).flatMap((db) => (db?.portals || []).map((p) => p.portal)))];

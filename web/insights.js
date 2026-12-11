@@ -13,6 +13,9 @@ import {
   yearsOfRent,
   summarize,
   rentVsBuy,
+  areaPrices,
+  databaseFlow,
+  databasePortals,
   premiums,
   premiumLabel,
   taxByMunicipality,
@@ -207,6 +210,43 @@ function renderAreaTable(rows) {
 const renderRentVsBuy = (rent, buy) =>
   section("rvb", "Rent or buy?", asideHint("price-to-rent by quarter"), renderHero(rent, buy) + renderAreaTable(rentVsBuy(rent, buy)), "ins-rvb");
 
+/* ---------- prices by area ---------- */
+function renderAreaPrices(s) {
+  const rows = areaPrices(s);
+  if (!rows.length) return "";
+  const offers = ["rent", "buy"].filter((o) => s[o]);
+  const cells = (r, o) => {
+    const x = r[o];
+    return x
+      ? `<td class="num ins-sec">${nf0.format(x.n)}</td><td class="num"><b>${shortPrice(x.price, o)}</b></td><td class="num">${m2Text(x.m2price, o)}</td>`
+      : `<td class="num ins-sec">–</td><td class="num ins-sec" colspan="2">too few</td>`;
+  };
+  const tip = (r) =>
+    `${r.area}: ` +
+    offers
+      .filter((o) => r[o])
+      .map((o) => `${wordOf(o)} ${nf0.format(r[o].n)} listings, median ${priceText(r[o].price, o)}${OFFERS[o].per}, CHF ${m2Text(r[o].m2price, o)}/m²${OFFERS[o].per}`)
+      .join(" · ");
+  return section(
+    "areas",
+    "Prices by area",
+    asideHint("median of the listings now online"),
+    table({
+      cls: "ins-areas",
+      caption: "Listings and median prices by quarter or municipality",
+      head: [
+        th("Area"),
+        ...offers.flatMap((o) => [
+          th(OFFERS[o].buy ? "Sales" : "Rentals", { cls: "num ins-sec" }),
+          th(OFFERS[o].buy ? "Price" : "Rent / mo", { cls: "num" }),
+          th(`CHF/m²${OFFERS[o].per}`, { cls: "num" }),
+        ]),
+      ],
+      rows: rows.map((r) => `<tr${tipAttr(tip(r))}><th scope="row">${esc(r.area)}</th>${join(offers.map((o) => cells(r, o)))}</tr>`),
+    }) + hint(`Quarters of Lugano and nearby municipalities with at least ${MIN_AREA_N} listings of a kind. Tax by municipality is below.`),
+  );
+}
+
 /* ---------- what adds value ---------- */
 /** `cards`: offer id -> estimator card, for the offer types that have one. */
 function renderPremiums(cards) {
@@ -302,6 +342,97 @@ function renderTax(datas) {
   );
 }
 
+/* ---------- our database ---------- */
+const dateText = (iso) => (iso ? new Date(iso).toLocaleDateString("de-CH", { dateStyle: "medium" }) : "–");
+const daysText = (v) => (isNum(v) ? `${(v < 10 ? nf1 : nf0).format(v)} d` : "–");
+const countText = (v) => (isNum(v) ? nf0.format(v) : "–");
+/** Secondary detail after a figure, muted; `opt` ones are dropped on phones. */
+const detail = (text, opt = true) => ` <span class="ins-db-muted${opt ? " ins-db-opt" : ""}">${text}</span>`;
+
+/** Figure rows: [label, cell(db) -> HTML, tooltip]. */
+function databaseRows(portals) {
+  const portalCell = (name) => (d) => {
+    const p = (d.portals || []).find((x) => x.portal === name);
+    return p ? nf0.format(p.n) + detail(`· ${nf0.format(p.active)} online`) : "–";
+  };
+  const cut = (d) => (isNum(d.cut_share) ? pct1(d.cut_share) + (isNum(d.cut_median_pct) ? detail(`· median ${signedPct(d.cut_median_pct)}`) : "") : "–");
+  return [
+    ["Ads seen", (d) => `<b>${countText(d.n)}</b>`, "Every distinct ad ever found, online or not. The same flat on two portals counts once."],
+    ["Online now", (d) => countText(d.active), "Found by the latest scrape of its search."],
+    ["Gone", (d) => countText(d.gone), "No longer found: let or sold, withdrawn, or dropped out of the search."],
+    ["Tracked since", (d) => dateText(d.since), "First time an ad of this kind was found."],
+    ["Sightings", (d) => countText(d.sightings), "Times an ad was found, over all scrapes: each one stores its price."],
+    ...portals.map((name) => [`On ${name}`, portalCell(name), `Ads found on ${name} (also those merged with another portal's copy).`]),
+    ["On 2+ portals", (d) => countText(d.multi_portal), "Same flat advertised on more than one portal, merged into one ad."],
+    ["New, last 7 days", (d) => countText(d.added_7d), "First found in the 7 days before the latest scrape."],
+    ["Gone, last 7 days", (d) => countText(d.gone_7d), "Last found in the 7 days before the latest scrape."],
+    ["Median days online", (d) => daysText(d.days_online_median), "Ads that appeared after tracking started and are gone now: days between first and last sighting."],
+    ["Median age, online ads", (d) => daysText(d.active_age_median), "Days since we first found the ads still online."],
+    ["Price changed", (d) => (isNum(d.changed_share) ? pct1(d.changed_share) : "–"), "Share of ads seen at least twice whose price moved."],
+    ["Price cut", cut, "Share of ads seen at least twice now cheaper than when first found, and the median cut."],
+  ];
+}
+
+const renderDatabaseTable = (dbs, offers) =>
+  table({
+    cls: "ins-db",
+    caption: "Database figures by kind of listing",
+    head: [th("", { sr: "figure" }), ...offers.map((o) => th(titleOf(o), { cls: "num" }))],
+    rows: databaseRows(databasePortals(dbs)).map(
+      ([label, cell, tip]) => `<tr${tipAttr(tip)}><th scope="row">${esc(label)}</th>${join(offers.map((o) => `<td class="num">${cell(dbs[o])}</td>`))}</tr>`,
+    ),
+  });
+
+/** Gone (left, muted) and new (right) bars around a centre line, scaled by `max`. */
+function flowBars(gone, added, max) {
+  const half = (v, cls) => `<span class="ins-div-half">${v ? `<span class="ins-bar ${cls}" style="width:${(v / max) * 100}%"></span>` : ""}</span>`;
+  return `<span class="ins-div">${half(gone, "ins-bar-neg ins-bar-gone")}${half(added, "")}</span>`;
+}
+
+function renderFlowTable(dbs, offers) {
+  const { weeks, max } = databaseFlow(dbs);
+  if (!weeks.length) return "";
+  const cells = (offer, week, w) => {
+    if (!w) return `<td class="num ins-db-muted" colspan="2">–</td>`;
+    if (w.first) return `<td class="num ins-db-muted" colspan="2"${tipAttr(`${titleOf(offer)}: tracking started this week, ${nf0.format(w.new)} ads found`)}>start · ${nf0.format(w.new)}</td>`;
+    return `<td class="ins-cell-div"${tipAttr(`${titleOf(offer)}, week of ${dateText(week)}: ${w.new} new, ${w.gone} gone`)}>${flowBars(w.gone, w.new, max)}</td>
+      <td class="num">+${nf0.format(w.new)}${detail(`−${nf0.format(w.gone)}`, false)}</td>`;
+  };
+  return (
+    table({
+      cls: "ins-flow",
+      caption: "Ads found and gone per week",
+      head: [th("Week of"), ...offers.map((o) => th(titleOf(o), { span: 2 }))],
+      rows: weeks.map((w) => `<tr><th scope="row">${dateText(w.week)}</th>${join(offers.map((o) => cells(o, w.week, w.by[o])))}</tr>`),
+    }) + hint("Bars: ads gone (left) and newly found (right) per week. The first week of each kind counts every ad already online.")
+  );
+}
+
+/** "18 scrapes from … to … · 5 complete, 13 partial · …" */
+const runsText = (r = {}) =>
+  [
+    `<b>${countText(r.n)}</b> scrapes from ${dateText(r.first)} to ${dateText(r.last)}`,
+    isNum(r.ok) && `${nf0.format(r.ok)} complete, ${nf0.format(r.partial || 0)} partial${r.failed ? `, ${nf0.format(r.failed)} failed` : ""}`,
+    isNum(r.minutes_median) && `median ${nf0.format(r.minutes_median)} min each`,
+    isNum(r.flagged_obs) && `${nf0.format(r.flagged_obs)} suspect readings set aside`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/** `dbs`: offer id -> stats.database of its data file (each also carries the shared `runs`). */
+function renderDatabase(dbs) {
+  const offers = Object.keys(dbs).filter((o) => dbs[o]?.n);
+  if (!offers.length) return "";
+  const runs = Object.values(dbs).find((d) => d?.runs)?.runs;
+  return section(
+    "db",
+    "Our database",
+    asideHint("every ad we have ever found"),
+    `<p class="ins-db-runs">${runsText(runs)}</p>
+    <div class="ins-cols ins-db-cols"><div>${renderDatabaseTable(dbs, offers)}</div><div>${renderFlowTable(dbs, offers)}</div></div>`,
+  );
+}
+
 /* ---------- page ---------- */
 /** `data`: offer id -> its data file; `lakes`: lake polygons (or null). */
 function render(data, lakes) {
@@ -313,8 +444,10 @@ function render(data, lakes) {
     renderBanner(s),
     `<div class="ins-cols">${join(offers.map((o) => renderColumn(o, s[o])))}</div>`,
     s.rent && s.buy ? renderRentVsBuy(s.rent, s.buy) : "",
+    renderAreaPrices(s),
     `<div class="ins-cols">${renderPremiums(cards)}${renderTax(offers.map((o) => data[o]))}</div>`,
     renderLocation(s),
+    renderDatabase(Object.fromEntries(offers.map((o) => [o, data[o].stats?.database]))),
     `<p class="hint ins-foot">Regular flats only (no takeovers, short stays or flagged ads). Verdicts use the default tax profile.</p>`,
   ]);
 }

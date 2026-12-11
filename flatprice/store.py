@@ -250,6 +250,13 @@ class Store:
                  json.dumps(list(errors or []), ensure_ascii=False, default=str), run_id),
             )
 
+    def load_runs(self) -> pd.DataFrame:
+        """Every scrape run (id, started_at, finished_at, status, n_listings, n_flagged)."""
+        return pd.read_sql_query(
+            "SELECT id, started_at, finished_at, status, n_listings, n_flagged FROM runs ORDER BY id",
+            self.conn,
+        )
+
     def record_search(self, run_id: int, label: str, status: str, n: int,
                       error: Optional[str] = None) -> None:
         with self.conn:

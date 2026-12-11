@@ -120,7 +120,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
   flex: none;
   z-index: 10;
 }
-.brand { display: flex; align-items: center; gap: 12px; min-width: 0; margin-right: auto; }
+/* Same brand width on every page, so the page switch (.mode-switch) right after it never moves. */
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 0 1 330px; }
+.brand > div { min-width: 0; }
 .logo {
   display: grid; place-items: center; flex: none;
   width: 40px; height: 40px; border-radius: 12px;
@@ -128,7 +130,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
   color: #fff; box-shadow: var(--shadow-sm);
 }
 .top h1 { font-size: 1.2rem; font-weight: 800; margin: 0; line-height: 1.2; }
-.meta { margin: 2px 0 0; color: var(--muted); font-size: .8rem; }
+.meta { margin: 2px 0 0; color: var(--muted); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .stats { display: flex; gap: 10px; margin: 0; }
 .stat {
@@ -138,7 +140,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
   padding: 7px 14px;
   min-width: 112px;
 }
-.stat dt { font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.stat dt { font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); white-space: nowrap; }
 .stat dd { margin: 1px 0 0; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stat dd small { font-size: .72rem; font-weight: 500; color: var(--muted); }
 .stat-great { background: var(--great-bg); border-color: transparent; }
@@ -147,6 +149,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 
 /* rent / buy switch (index.html vs index.html?mode=buy) */
 .mode-switch {
+  margin-right: auto; /* stats and the theme button go to the right edge */
   display: inline-flex; flex: none; padding: 3px; gap: 2px;
   background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px;
 }
@@ -178,48 +181,9 @@ body:not(.buy) .buy-only, body.buy .rent-only { display: none; }
   overflow-y: auto;
 }
 
-/* ---------- top deals ---------- */
-.top-deals { flex: none; }
+/* ---------- section headings ---------- */
 .section-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; flex-wrap: wrap; }
 .section-h h2 { font-size: 1rem; font-weight: 700; margin: 0; }
-.cards {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 214px;
-  gap: 12px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
-  padding: 2px 2px 10px;
-  margin: 0 -2px;
-}
-.card {
-  all: unset;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  scroll-snap-align: start;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-  cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: transform .15s, box-shadow .15s, border-color .15s;
-}
-.card:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: var(--border-strong); }
-.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.card.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow); }
-.card .ph { position: relative; height: 104px; }
-.card .ph.empty { height: 86px; }
-.card .ph .badge { position: absolute; left: 8px; top: 8px; box-shadow: var(--shadow-sm); }
-.card .ph .score-ring { position: absolute; right: 8px; top: 8px; background: var(--surface); border-radius: 50%; box-shadow: var(--shadow-sm); }
-.card .body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 3px; }
-.card .save { font-size: 1.05rem; font-weight: 700; line-height: 1.2; }
-.card .save small { font-weight: 500; font-size: .74rem; color: var(--muted); }
-.card .rent { font-size: .84rem; }
-.card .rent b { font-weight: 600; }
-.card .where { font-size: .78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* photo / placeholder */
 .ph { display: block; background: var(--surface-3); overflow: hidden; }
@@ -231,7 +195,6 @@ body:not(.buy) .buy-only, body.buy .rent-only { display: none; }
     linear-gradient(135deg, var(--surface-3), var(--surface-2));
 }
 .ph.empty svg { width: 34%; max-width: 40px; height: auto; opacity: .7; }
-.card .ph.empty.v-great, .card .ph.empty.v-good { background: linear-gradient(135deg, var(--great-bg), var(--surface-2)); color: var(--great); }
 
 /* ---------- filters ---------- */
 .controls { display: flex; flex-wrap: wrap; gap: 8px; flex: none; align-items: flex-start; }
@@ -449,7 +412,6 @@ button.primary:hover { filter: brightness(1.08); background: var(--accent); }
 .badge.v-fair { background: var(--fair-bg); color: var(--fair-fg); }
 .badge.v-pricey { background: var(--pricey-bg); color: var(--pricey-fg); }
 .badge.v-over { background: var(--over-bg); color: var(--over-fg); }
-.card .ph .badge.v-great, .card .ph .badge.v-good, .card .ph .badge.v-fair { background: var(--surface); }
 .badge.v-none { background: var(--surface-2); color: var(--muted); }
 .badge.v-none::before { display: none; }
 .flag {
@@ -475,8 +437,6 @@ a.src:hover { border-color: var(--accent); color: var(--accent); }
 .src.src-flatfox { color: var(--good-fg); }
 .src.src-tutti { color: var(--fair-fg); }
 .src.cheap { background: var(--great-bg); border-color: color-mix(in srgb, var(--great) 40%, transparent); color: var(--great-fg); }
-td.c-ad a.src { font-size: .7rem; }
-td.c-ad a.src:hover { text-decoration: none; }
 .popup .sources { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 2px; font-size: .78rem; }
 .popup .sources li { display: flex; justify-content: space-between; gap: 8px; }
 .popup .sources li span { font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -533,6 +493,7 @@ td .sub.pos, .popup .pos { color: var(--over-fg); }
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
+  container-type: inline-size; /* narrow pane: drop the photo column (see @container below) */
 }
 table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .86rem; font-variant-numeric: tabular-nums; }
 thead th {
@@ -551,7 +512,7 @@ thead th {
 thead th button {
   all: unset;
   display: block;
-  padding: 9px 10px;
+  padding: 9px 8px;
   cursor: pointer;
   width: 100%;
   box-sizing: border-box;
@@ -562,7 +523,7 @@ thead th[aria-sort] button { color: var(--accent); }
 thead th[aria-sort="ascending"] button::after { content: " ▲"; font-size: .8em; }
 thead th[aria-sort="descending"] button::after { content: " ▼"; font-size: .8em; }
 th.txt, td.txt { text-align: left; }
-td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; vertical-align: middle; }
+td { padding: 8px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; vertical-align: middle; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr { cursor: pointer; transition: background .1s; }
 tbody tr.v-great { background: var(--great-tint); }
@@ -581,7 +542,7 @@ tbody tr.suspicious td:not(.c-deal) { opacity: .62; }
 td.c-photo { width: 76px; padding-top: 7px; padding-bottom: 7px; }
 .thumb { width: 64px; height: 48px; border-radius: 8px; }
 .thumb.empty svg { width: 22px; }
-td.c-deal { text-align: left; min-width: 150px; }
+td.c-deal { text-align: left; min-width: 140px; }
 .deal-top { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
 .deal-pct { font-weight: 600; font-size: .8rem; }
 .deal-flags { display: flex; gap: 4px; margin-top: 5px; }
@@ -589,12 +550,65 @@ td.c-saving .amt { font-weight: 700; font-size: .95rem; display: block; }
 td.c-saving .sub, td .sub { display: block; font-size: .72rem; color: var(--muted); font-weight: 500; }
 td.c-rent .amt, td.c-yield .amt { font-weight: 700; font-size: .95rem; display: block; }
 td.c-score { text-align: center; }
-td.c-place { max-width: 220px; }
-td.c-place .t, td.c-place .s { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* Place takes the width left over and truncates (max-width: 0 stops it widening the table);
+   its last line carries size, tax, days listed and the portals (they wrap). */
+td.c-place { width: 100%; max-width: 0; white-space: normal; }
+td.c-place .t, td.c-place .s { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.c-place .t { font-weight: 600; }
 td.c-place .s { font-size: .74rem; color: var(--muted); }
-td.c-ad a { font-weight: 600; text-decoration: none; font-size: .8rem; }
-td.c-ad a:hover { text-decoration: underline; }
+td.c-place .m { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 3px; font-size: .74rem; color: var(--muted); }
+td.c-place .mi { white-space: nowrap; }
+td.c-place .m .srcs { gap: 3px; }
+td.c-place .m a.src:hover { text-decoration: none; }
+td.c-place .mi:has(.yield-meta) { display: none; }
+td.c-score { padding-left: 4px; padding-right: 4px; }
+/* The list pane, not the screen, decides how much fits (.table-wrap is the container). */
+@container (max-width: 820px) {
+  td.c-yield, th.c-yield { display: none; }
+  td.c-place .mi:has(.yield-meta) { display: inline; }
+}
+@container (max-width: 720px) {
+  td.c-photo, th.c-photo { display: none; }
+  tbody tr td.c-deal { box-shadow: inset 4px 0 0 var(--row-accent, transparent); padding-left: 12px; }
+}
+/* too narrow for columns (phones, small windows): one card per listing */
+@container (max-width: 600px) {
+  #table, #table tbody { display: block; }
+  #table thead { display: none; }
+  #table tbody tr {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "photo deal  score"
+      "photo rent  saving"
+      "place place place";
+    column-gap: 12px;
+    row-gap: 6px;
+    padding: 12px 12px 12px 14px;
+    margin-bottom: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: inset 4px 0 0 var(--row-accent, transparent), var(--shadow-sm);
+  }
+  #table tbody tr.v-great { background: linear-gradient(var(--great-tint), var(--great-tint)), var(--surface); }
+  #table tbody tr.active { background: var(--row-active); }
+  #table td { display: block; padding: 0; border: 0; box-shadow: none; text-align: left; white-space: normal; min-width: 0; }
+  #table td.c-photo { grid-area: photo; width: auto; }
+  #table .thumb { width: 72px; height: 72px; }
+  #table td.c-deal { grid-area: deal; min-width: 0; }
+  #table td.c-score { grid-area: score; align-self: start; }
+  #table td.c-rent { grid-area: rent; }
+  #table td.c-saving { grid-area: saving; text-align: right; }
+  #table td.c-place { grid-area: place; max-width: none; border-top: 1px solid var(--border); padding-top: 8px; }
+  #table td.c-place .t { white-space: nowrap; }
+  #table td.c-yield { display: none; }
+  #table td.c-place { width: auto; max-width: none; }
+  #table td.c-place .s { white-space: normal; }
+  #table td.c-photo { display: block; }
+  #table td.c-deal { box-shadow: none; padding-left: 0; }
+  #table td.c-place .mi:has(.yield-meta) { display: inline; }
+}
 .more { display: block; margin: 12px auto; }
 
 /* ---------- map legend & popups ---------- */
@@ -609,10 +623,6 @@ td.c-ad a:hover { text-decoration: underline; }
 .legend li { display: flex; align-items: center; gap: 5px; white-space: nowrap; cursor: help; }
 .legend .dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .35); flex: none; }
 
-.market { overflow-x: auto; padding-bottom: 8px; }
-.market table { font-size: .8rem; }
-.market td, .market th { padding: 5px 8px; position: static; }
-.market th { background: var(--surface-2); }
 
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .leaflet-popup-content-wrapper { border-radius: var(--radius); padding: 0; overflow: hidden; }
@@ -673,6 +683,17 @@ td.c-ad a:hover { text-decoration: underline; }
   .stat { min-width: 0; padding: 6px 10px; }
   .stat dd { font-size: 1rem; }
 }
+/* Desktop: every page's header has the same height and the page switch keeps its place
+   (the stats give up room first: the count is also above the table). */
+@media (min-width: 861px) {
+  .top { height: 82px; }
+}
+@media (min-width: 861px) and (max-width: 1279px) {
+  .stat-minor { display: none; }
+}
+@media (min-width: 861px) and (max-width: 1023px) {
+  .stat:not(.stat-great) { display: none; }
+}
 
 /* ---------- mobile ---------- */
 @media (max-width: 860px) {
@@ -685,7 +706,7 @@ td.c-ad a:hover { text-decoration: underline; }
   .logo svg { width: 18px; height: 18px; }
   .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .74rem; }
   .theme-btn { order: 1; }
-  .mode-switch { order: 2; flex: 1 1 100%; }
+  .mode-switch { order: 2; flex: 1 1 100%; margin-right: 0; }
   .mode-switch a { flex: 1; text-align: center; padding: 9px 12px; }
   .stats {
     order: 3; flex: 1 1 100%; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
@@ -706,7 +727,6 @@ td.c-ad a:hover { text-decoration: underline; }
   .leaflet-touch .leaflet-bar a { width: 36px; height: 36px; line-height: 36px; }
   .list-pane { overflow: visible; }
   .top h1 { font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cards { grid-auto-columns: 78%; margin: 0 calc(-1 * var(--gutter)); padding: 2px var(--gutter) 10px; scroll-padding: 0 var(--gutter); }
   .toolbar .search { flex-basis: 100%; }
   .sort-ctl { flex: 1 1 0; }
   .sort-ctl select { flex: 1; }
@@ -731,42 +751,8 @@ td.c-ad a:hover { text-decoration: underline; }
 
   /* table -> compact cards */
   .table-wrap { max-height: none; overflow: visible; border: 0; background: none; box-shadow: none; min-height: 0; flex: none; }
-  #table, #table tbody { display: block; }
-  #table thead { display: none; }
-  #table tbody tr {
-    display: grid;
-    grid-template-columns: 72px minmax(0, 1fr) auto;
-    grid-template-areas:
-      "photo deal  score"
-      "photo rent  saving"
-      "place place place";
-    column-gap: 12px;
-    row-gap: 6px;
-    padding: 12px 12px 12px 14px;
-    margin-bottom: 10px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: inset 4px 0 0 var(--row-accent, transparent), var(--shadow-sm);
-  }
-  #table tbody tr.v-great { background: linear-gradient(var(--great-tint), var(--great-tint)), var(--surface); }
-  #table tbody tr.active { background: var(--row-active); }
-  #table td { display: block; padding: 0; border: 0; box-shadow: none; text-align: left; white-space: normal; min-width: 0; }
-  #table td.c-photo { grid-area: photo; width: auto; }
-  #table .thumb { width: 72px; height: 72px; }
-  #table td.c-deal { grid-area: deal; min-width: 0; }
-  #table td.c-score { grid-area: score; align-self: start; }
-  #table td.c-rent { grid-area: rent; }
-  #table td.c-saving { grid-area: saving; text-align: right; }
-  #table td.c-place { grid-area: place; max-width: none; border-top: 1px solid var(--border); padding-top: 8px; }
-  #table td.c-place .t { white-space: nowrap; }
-  #table td.c-size, #table td.c-tax, #table td.c-yield, #table td.c-listed, #table td.c-ad { display: none; }
-  #table td.c-place .s { white-space: normal; }
-  #table td.c-place .m { display: inline; }
   .more { width: 100%; }
 }
-td.c-place .m { display: none; }
-
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
@@ -1008,6 +994,16 @@ body.buy .est-flags .rent-only { display: none; }
 .ins-prem .ins-cell-div { width: 26%; }
 .ins-bands .ins-cell-bar { width: 26%; }
 
+/* our database */
+.ins-db-runs { margin: 0 0 12px; font-size: .88rem; color: var(--muted); }
+.ins-db-runs b { color: var(--text); }
+.ins-db-cols { gap: 8px 28px; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
+.ins-db tbody th { font-weight: 500; color: var(--muted); }
+.ins-flow thead th:not(:first-child) { text-align: center; }
+.ins-flow .ins-cell-div { width: 30%; min-width: 70px; }
+.ins-bar-gone { background: var(--faint); }
+.ins-db-muted { color: var(--muted); }
+
 /* location */
 .ins-loc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 8px 28px; }
 .ins-loc h3 { margin-top: 6px; }
@@ -1025,6 +1021,8 @@ body.buy .est-flags .rent-only { display: none; }
   .ins-banner dd { font-size: 1.35rem; }
   .ins-hero-num { font-size: 2.4rem; }
   .ins-rvb .ins-cell-bar, .ins-bands .ins-cell-bar, .ins-prem .ins-cell-div, .ins-sec { display: none; }
+  .ins-flow .ins-cell-div { min-width: 44px; }
+  .ins-db-opt { display: none; }
   .ins-table th, .ins-table td { padding: 6px 5px; }
   .ins-bars li, .ins-bars-n li { grid-template-columns: 78px 1fr auto 28px; gap: 8px; font-size: .8rem; }
   .ins-bar-val { min-width: 0; }
@@ -1032,4 +1030,14 @@ body.buy .est-flags .rent-only { display: none; }
 /* four page tabs (Rent / Buy / Estimate / Overview) must fit a phone */
 @media (max-width: 860px) {
   .mode-switch a { padding: 9px 4px; font-size: .8rem; min-width: 0; }
+}
+
+/* ---------- page switches (index / estimate / insights are separate pages) ---------- */
+/* Cross-document view transition: the pages crossfade and the header stays put
+   instead of flashing white. Browsers without support just navigate. */
+@view-transition { navigation: auto; }
+.top { view-transition-name: page-header; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .18s; }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
 }

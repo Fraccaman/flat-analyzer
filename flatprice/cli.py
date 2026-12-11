@@ -86,17 +86,19 @@ def cmd_seed(cfg: Config, args) -> int:
     return 0
 
 
-def _load(cfg: Config):
+def _load(cfg: Config, with_runs: bool = False):
+    """Every listing (store.load_frame()); with `with_runs`, (frame, runs table)."""
     from flatprice.store import Store
 
     store = Store(cfg.db_path)
     try:
         frame = store.load_frame()
+        runs = store.load_runs() if with_runs else None
     finally:
         store.close()
     if frame.empty:
         raise SystemExit("No listings in database. Run `flatprice scrape` or `flatprice seed` first.")
-    return frame
+    return (frame, runs) if with_runs else frame
 
 
 def _analyze(cfg: Config, include_inactive: bool = False, offer_type: str = "rent", frame=None):
@@ -127,10 +129,12 @@ def cmd_build(cfg: Config, args) -> int:
     An offer type without usable listings gets no data file (a stale one is
     removed); the build fails only if neither has any.
     """
+    from flatprice.analysis.database import database_stats
     from flatprice.offers import OFFER_TYPES, profile
     from flatprice.site.build import build_site
 
-    frame = _load(cfg)
+    frame, runs = _load(cfg, with_runs=True)
+    db = database_stats(frame, runs)
     results = {}
     for offer in OFFER_TYPES:
         try:
@@ -144,6 +148,9 @@ def cmd_build(cfg: Config, args) -> int:
         if offer not in results:
             (Path(cfg.dist_dir) / profile(offer).data_file).unlink(missing_ok=True)
     for offer, (df, info) in results.items():
+        # Figures about the database itself (overview page): this offer type's, plus the runs.
+        database = {**db.get(offer, {}), "runs": db["runs"]}
+        info["stats"] = {**(info.get("stats") or {}), "database": database}
         out = build_site(df, info, cfg, cfg.dist_dir, offer_type=offer, modes=modes)
         _log(f"site built in {out} ({offer}: {len(df)} listings)")
     return 0

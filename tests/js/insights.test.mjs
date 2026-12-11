@@ -8,6 +8,9 @@ import {
   marketListings,
   summarize,
   rentVsBuy,
+  areaPrices,
+  databaseFlow,
+  databasePortals,
   premiums,
   premiumLabel,
   PREMIUMS,
@@ -97,4 +100,32 @@ test("taxByMunicipality merges offer types and sorts cheapest first", () => {
   const rows = taxByMunicipality([a, b]);
   assert.deepEqual(rows.map((r) => r.name), ["P", "L", "C"]);
   assert.equal(rows[0].listings, 7);
+});
+
+test("areaPrices lists areas with enough listings of either kind, busiest first", () => {
+  const rent = { areas: new Map([["A", { n: 5, price: 1800, m2price: 25 }], ["B", { n: 2, price: 900, m2price: 20 }], ["C", { n: 9, price: 2000, m2price: 22 }]]) };
+  const buy = { areas: new Map([["A", { n: 6, price: 9e5, m2price: 9000 }], ["B", { n: 7, price: 8e5, m2price: 8000 }], ["D", { n: 1, price: 1e6, m2price: 9e3 }]]) };
+  const rows = areaPrices({ rent, buy });
+  assert.deepEqual(rows.map((r) => r.area), ["A", "C", "B"]);
+  assert.equal(rows[2].rent, null, "B: too few rentals");
+  assert.equal(rows[1].buy, null, "C: no sales");
+  assert.deepEqual(areaPrices({ rent }).map((r) => r.area), ["C", "A"]);
+});
+
+test("databaseFlow merges the weeks of every offer type and scales past the start week", () => {
+  const dbs = {
+    rent: { weeks: [{ week: "2026-11-16", new: 600, gone: 0, first: true }, { week: "2026-11-23", new: 70, gone: 50 }] },
+    buy: { weeks: [{ week: "2026-11-23", new: 800, gone: 0, first: true }, { week: "2026-11-30", new: 5, gone: 9 }] },
+  };
+  const { weeks, max } = databaseFlow(dbs);
+  assert.deepEqual(weeks.map((w) => w.week), ["2026-11-16", "2026-11-23", "2026-11-30"]);
+  assert.deepEqual(Object.keys(weeks[1].by), ["rent", "buy"]);
+  assert.equal(weeks[0].by.buy, undefined);
+  assert.equal(max, 70);
+  assert.deepEqual(databaseFlow({ rent: undefined }), { weeks: [], max: 1 });
+});
+
+test("databasePortals lists each portal once", () => {
+  const dbs = { rent: { portals: [{ portal: "homegate" }, { portal: "flatfox" }] }, buy: { portals: [{ portal: "flatfox" }, { portal: "tutti" }] } };
+  assert.deepEqual(databasePortals(dbs), ["homegate", "flatfox", "tutti"]);
 });

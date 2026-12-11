@@ -1,7 +1,7 @@
 // Run: node --test tests/js/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { verdictFor, rawSaving, annotate, meetsVerdict, divergingBar, topDeals, median, summarize, normCdf, fairRange } from "../../web/deal.js";
+import { verdictFor, rawSaving, annotate, meetsVerdict, divergingBar, median, summarize, normCdf, fairRange } from "../../web/deal.js";
 import { recompute } from "../../web/score.js";
 
 test("verdict thresholds", () => {
@@ -80,21 +80,6 @@ test("diverging bar geometry", () => {
   assert.equal(divergingBar(-90).clamped, true);
   assert.equal(divergingBar(0).width, 0);
   assert.equal(divergingBar(null), null);
-});
-
-test("top deals prefer reliable estimates and skip suspicious", () => {
-  const ls = [
-    { key: "a", score: 90, saving: 500, model_confidence: "low" },
-    { key: "b", score: 80, saving: 100, model_confidence: "high" },
-    { key: "c", score: 99, saving: 900, suspicious: true },
-    { key: "d", score: 70, saving: -10, model_confidence: "high" },
-    { key: "e", score: 60, saving: 50, model_confidence: null },
-    { key: "f", score: 95, saving: 300, saving_adj: 200, model_confidence: "high", listing_kind: "takeover" },
-    { key: "g", score: 85, saving: 300, saving_adj: -5, model_confidence: "high" },
-  ];
-  // takeover ads rank after confident regular ones; the shrunk saving must be > 0
-  assert.deepEqual(topDeals(ls, 6).map((l) => l.key), ["b", "e", "f", "a"]);
-  assert.deepEqual(topDeals(ls, 1).map((l) => l.key), ["b"]);
 });
 
 test("median and summary", () => {
