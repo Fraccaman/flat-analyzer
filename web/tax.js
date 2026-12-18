@@ -93,3 +93,34 @@ export function multiplierPct(m) {
   m = Number(m);
   return Math.abs(m) <= 5 ? m * 100 : m;
 }
+
+/* ---------- break-even premium (mirror of engine.premium_for_saving) ---------- */
+export const BREAKEVEN_DEFAULTS = { years: 10, rate: 0.025, resale: 0.5, buy_cost: 0, holding: 0 };
+
+/** Present value of 1 CHF a year for `years` years at `rate`. */
+export function annuityFactor(years, rate) {
+  if (Math.abs(rate) < 1e-12) return years;
+  return (1 - Math.pow(1 + rate, -years)) / rate;
+}
+
+/**
+ * Break-even extra price (CHF) for a yearly tax saving `annualSaving` (CHF):
+ * D* = S * a / ((1 + buy_cost) + holding * a - resale * (1 + rate)^-years).
+ * Negative saving -> negative premium (the discount needed). null on bad input.
+ */
+export function premiumForSaving(annualSaving, assumptions) {
+  const a = { ...BREAKEVEN_DEFAULTS, ...(assumptions || {}) };
+  const years = Number(a.years), rate = Number(a.rate), resale = Number(a.resale);
+  const buy = Number(a.buy_cost) || 0, hold = Number(a.holding) || 0;
+  if (!Number.isFinite(annualSaving) || !(years > 0) || !(rate > -1) || !(resale >= 0 && resale <= 1)) return null;
+  const af = annuityFactor(years, rate);
+  const denom = 1 + buy + hold * af - resale * Math.pow(1 + rate, -years);
+  if (denom <= 1e-12) return annualSaving ? Math.sign(annualSaving) * Infinity : 0;
+  return (annualSaving * af) / denom;
+}
+
+/** Premium from a monthly tax delta (negative delta = saving), as stored on listings. */
+export function premiumForDelta(taxDeltaMonth, assumptions) {
+  if (taxDeltaMonth == null || !Number.isFinite(Number(taxDeltaMonth))) return null;
+  return premiumForSaving(-12 * Number(taxDeltaMonth), assumptions);
+}

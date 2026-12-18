@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import shutil
+from dataclasses import asdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from flatprice.offers import profile
+from flatprice.tax.engine import BreakevenAssumptions
 
 log = logging.getLogger(__name__)
 
@@ -144,6 +146,7 @@ def _tax_tables(canton: str) -> dict:
 def _defaults(config: Any, offer_type: str = "rent") -> dict:
     offer = profile(offer_type)
     tp, w = dict(DEFAULT_TAX_PROFILE), dict(offer.default_weights)
+    be = asdict(getattr(config, "breakeven", None) or BreakevenAssumptions())
     if config is not None:
         prof = getattr(config, "tax_profile", None)
         if prof is not None:
@@ -151,7 +154,7 @@ def _defaults(config: Any, offer_type: str = "rent") -> dict:
         scoring = getattr(config, "scoring_buy" if offer.is_buy else "scoring", None)
         if scoring is not None and getattr(scoring, "weights", None):
             w.update(scoring.weights)
-    return {"tax_profile": tp, "weights": w}
+    return {"tax_profile": tp, "weights": w, "breakeven": be}
 
 
 def build_site(

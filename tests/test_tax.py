@@ -143,3 +143,60 @@ def test_every_geojson_municipality_has_multiplier():
     geo = {f["properties"]["bfs"] for f in fc["features"]}
     assert geo - mult == set()
     assert mult - geo == set()
+
+
+# --------------------------------------------------------------------------- break-even premium
+
+from flatprice.tax.engine import BreakevenAssumptions, annuity_factor, breakeven_premium, premium_for_saving
+
+
+def test_annuity_factor():
+    assert annuity_factor(10, 0.0) == 10
+    assert annuity_factor(10, 0.025) == pytest.approx(8.752063, rel=1e-6)
+
+
+def test_premium_lost_on_resale_is_pv_of_savings():
+    a = BreakevenAssumptions(years=10, rate=0.025, resale=0.0)
+    assert premium_for_saving(3000, a) == pytest.approx(3000 * annuity_factor(10, 0.025))
+
+
+def test_premium_fully_recovered_is_perpetuity():
+    # with the whole premium back on resale and no costs, only its interest counts: D* = S / r
+    for years in (3, 10, 30):
+        a = BreakevenAssumptions(years=years, rate=0.025, resale=1.0)
+        assert premium_for_saving(3000, a) == pytest.approx(3000 / 0.025)
+
+
+def test_premium_costs_and_sign():
+    base = BreakevenAssumptions(years=10, rate=0.025, resale=0.5)
+    d = premium_for_saving(3000, base)
+    assert d == pytest.approx(3000 * 8.752063 / (1 - 0.5 * 1.025**-10), rel=1e-6)
+    assert premium_for_saving(-3000, base) == pytest.approx(-d)  # dearer municipality: discount needed
+    assert premium_for_saving(0, base) == 0
+    costly = BreakevenAssumptions(years=10, rate=0.025, resale=0.5, buy_cost=0.03, holding=0.002)
+    assert 0 < premium_for_saving(3000, costly) < d
+    # no cost of capital and full recovery: any premium pays
+    assert premium_for_saving(100, BreakevenAssumptions(years=5, rate=0.0, resale=1.0)) == float("inf")
+
+
+def test_premium_grows_with_horizon_when_not_recovered():
+    vals = [premium_for_saving(3000, BreakevenAssumptions(years=n, resale=0.5)) for n in (1, 5, 10, 20)]
+    assert vals == sorted(vals)
+
+
+@pytest.mark.parametrize("kw", [{"years": 0}, {"rate": -1}, {"resale": 1.5}, {"buy_cost": -0.1}])
+def test_breakeven_assumptions_validation(kw):
+    with pytest.raises(ValueError):
+        BreakevenAssumptions(**kw)
+
+
+def test_breakeven_premium_between_municipalities():
+    p = TaxProfile(taxable_income=120_000, taxable_wealth=200_000)
+    rows = sorted(engine.municipalities("TI"), key=lambda r: r["multiplier"])
+    low, high = rows[0]["bfs"], rows[-1]["bfs"]
+    a = BreakevenAssumptions()
+    d = breakeven_premium(p, low, high, a)
+    assert d > 0
+    assert breakeven_premium(p, high, low, a) == pytest.approx(-d)
+    assert breakeven_premium(p, low, low, a) == 0
+    assert d == pytest.approx(premium_for_saving(-12 * tax_delta_month(p, low, high), a))

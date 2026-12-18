@@ -146,6 +146,16 @@ searches:
     locations: [porza]
 
 scrape:
+# Break-even premium (flats for sale): the most worth paying for the same flat in
+# a lower-tax municipality than in the reference one, from the tax saved. See
+# flatprice/tax/engine.py. The website lets each viewer override these.
+breakeven:
+  years: 10                   # holding period
+  rate: 0.025                 # discount rate: mortgage rate or return given up
+  resale: 0.5                 # share of the premium recovered when selling (0..1)
+  buy_cost: 0.0               # purchase costs as a share of price (notary, registry)
+  holding: 0.0                # yearly costs per CHF of value (property + wealth tax)
+
   delay_seconds: [3.0, 7.0]   # random sleep between page loads
   long_pause_chance: 0.15     # sometimes linger longer, like a person reading
   long_pause_seconds: [8.0, 25.0]

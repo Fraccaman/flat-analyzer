@@ -47,6 +47,21 @@ No rounding is applied (ESTV rounds taxable income down to 100 CHF and each tax
 to the franc; the difference is a few CHF at most). Church tax, child
 deductions and deductions in general are out of scope: inputs are already
 *taxable* income / wealth.
+
+BREAK-EVEN PREMIUM (buying in a lower-tax municipality; JS mirror in web/tax.js)
+
+How much more is it worth paying for a flat in municipality B than for the same
+flat in reference municipality A, holding it N years? The extra price D buys a
+yearly tax saving S = total(A) - total(B) and costs: the purchase costs on D,
+holding costs on D every year, and whatever part of D is not recovered on resale.
+NPV = 0 gives (N = years, r = rate, c = buy_cost, h = holding, s = resale):
+
+    a(N, r) = (1 - (1 + r)^-N) / r            (= N when r = 0)
+    D*      = S * a / ((1 + c) + h * a - s * (1 + r)^-N)
+
+s = share of D recovered (nominal) when selling after N years: 0 = lost,
+1 = fully recovered (then with c = h = 0, D* = S / r whatever N). D* < 0 means
+B is the dearer municipality: the discount it needs to break even.
 """
 
 from __future__ import annotations
@@ -190,6 +205,57 @@ def annual_tax(profile: TaxProfile, bfs: int) -> dict:
 def tax_delta_month(profile: TaxProfile, bfs: int, reference_bfs: int) -> float:
     """Monthly tax difference of living in ``bfs`` vs ``reference_bfs`` (negative = saving)."""
     return (annual_tax(profile, bfs)["total"] - annual_tax(profile, reference_bfs)["total"]) / 12.0
+
+
+@dataclass
+class BreakevenAssumptions:
+    """Inputs of the break-even premium (see module docstring)."""
+
+    years: float = 10  # holding period N
+    rate: float = 0.025  # discount rate r: mortgage rate or return given up, per year
+    resale: float = 0.5  # share s of the premium recovered when selling
+    buy_cost: float = 0.0  # c: purchase costs (notary, land registry) as a share of price
+    holding: float = 0.0  # h: yearly costs per CHF of value (property + wealth tax on it)
+
+    def __post_init__(self) -> None:
+        if not self.years > 0:
+            raise ValueError(f"years must be > 0, got {self.years!r}")
+        if not self.rate > -1:
+            raise ValueError(f"rate must be > -1, got {self.rate!r}")
+        if not 0 <= self.resale <= 1:
+            raise ValueError(f"resale must be in [0, 1], got {self.resale!r}")
+        if self.buy_cost < 0 or self.holding < 0:
+            raise ValueError("buy_cost and holding must be >= 0")
+
+
+def annuity_factor(years: float, rate: float) -> float:
+    """Present value of 1 CHF a year for ``years`` years at ``rate``."""
+    if abs(rate) < 1e-12:
+        return float(years)
+    return (1 - (1 + rate) ** -years) / rate
+
+
+def premium_for_saving(annual_saving: float, assumptions: BreakevenAssumptions | None = None) -> float:
+    """Break-even extra price (CHF) for a yearly tax saving ``annual_saving`` (CHF)."""
+    a = assumptions or BreakevenAssumptions()
+    af = annuity_factor(a.years, a.rate)
+    denom = (1 + a.buy_cost) + a.holding * af - a.resale * (1 + a.rate) ** -a.years
+    if denom <= 1e-12:  # only with rate <= 0 and no costs: any premium pays off
+        return math.copysign(math.inf, annual_saving) if annual_saving else 0.0
+    return annual_saving * af / denom
+
+
+def breakeven_premium(
+    profile: TaxProfile,
+    bfs: int,
+    reference_bfs: int,
+    assumptions: BreakevenAssumptions | None = None,
+) -> float:
+    """Most it is worth paying (CHF) for a flat in ``bfs`` over the same flat in
+    ``reference_bfs``, given the tax saving of ``profile``. Negative when ``bfs``
+    taxes more: the discount needed there."""
+    saving = annual_tax(profile, reference_bfs)["total"] - annual_tax(profile, bfs)["total"]
+    return premium_for_saving(saving, assumptions)
 
 
 def export_tables(cantons: tuple[str, ...] = ("TI",)) -> dict:

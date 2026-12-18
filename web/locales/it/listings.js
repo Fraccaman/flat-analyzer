@@ -71,6 +71,17 @@ export default {
   "Taxable income (CHF/yr)": "Reddito imponibile (CHF/anno)",
   "Taxable wealth (CHF)": "Sostanza imponibile (CHF)",
   "Reference municipality": "Comune di riferimento",
+  "Holding period (years)": "Durata del possesso (anni)",
+  "Years you expect to keep the flat": "Anni per cui pensi di tenere l'appartamento",
+  "Discount rate (%)": "Tasso di sconto (%)",
+  "Mortgage rate, or the return the extra money would earn elsewhere":
+    "Tasso ipotecario, o il rendimento che il denaro in più otterrebbe altrove",
+  "Premium recovered on resale (%)": "Sovrapprezzo recuperato alla rivendita (%)",
+  "Share of the extra price paid for the lower tax that you get back when selling":
+    "Quota del prezzo in più pagato per le imposte più basse che recuperi vendendo",
+  "Tax-worth premium ({n} yr)": "Sovrapprezzo giustificato dalle imposte ({n} anni)",
+  "Most worth paying for this flat over the same one in the reference municipality, from your tax saving over {n} years (rate {r}%, {s}% of it recovered on resale). Negative: the discount needed.":
+    "Quanto vale la pena pagare in più per questo appartamento rispetto allo stesso nel comune di riferimento, grazie al risparmio d'imposta su {n} anni (tasso {r}%, {s}% recuperato alla rivendita). Negativo: lo sconto necessario.",
   "Value": "Valore",
   "Tax": "Imposte",
   "Price drop": "Ribasso",

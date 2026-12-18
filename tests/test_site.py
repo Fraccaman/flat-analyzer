@@ -49,6 +49,7 @@ def test_build_site(tmp_path):
     data = json.loads(raw)
     assert data["generated_at"] == "2026-11-20T06:00:00+00:00"
     assert data["defaults"]["tax_profile"]["reference_bfs"] == 5192
+    assert data["defaults"]["breakeven"] == {"years": 10, "rate": 0.025, "resale": 0.5, "buy_cost": 0, "holding": 0}
     assert math.isclose(sum(data["defaults"]["weights"].values()), 1.0)
     assert data["tax"] == tax
     assert data["stats"]["municipalities"][0]["x"] is None

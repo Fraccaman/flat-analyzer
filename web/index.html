@@ -176,6 +176,9 @@
           <label>Taxable income (CHF/yr) <input type="number" name="taxable_income" min="0" step="1000" inputmode="numeric"></label>
           <label>Taxable wealth (CHF) <input type="number" name="taxable_wealth" min="0" step="10000" inputmode="numeric"></label>
           <label>Reference municipality <select name="reference_bfs"></select></label>
+          <label class="buy-only" title="Years you expect to keep the flat">Holding period (years) <input type="number" name="be_years" min="1" max="50" step="1" inputmode="numeric"></label>
+          <label class="buy-only" title="Mortgage rate, or the return the extra money would earn elsewhere">Discount rate (%) <input type="number" name="be_rate" min="0" max="20" step="0.1" inputmode="decimal"></label>
+          <label class="buy-only" title="Share of the extra price paid for the lower tax that you get back when selling">Premium recovered on resale (%) <input type="number" name="be_resale" min="0" max="100" step="5" inputmode="numeric"></label>
           <p class="hint wide" id="tax-note"></p>
           <label class="slider">Value <input type="range" name="w_value" min="0" max="1" step="0.05"><output></output></label>
           <label class="slider">Tax <input type="range" name="w_tax" min="0" max="1" step="0.05"><output></output></label>

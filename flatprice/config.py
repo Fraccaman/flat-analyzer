@@ -9,6 +9,7 @@ from pydantic import AliasChoices, BaseModel, Field
 
 from flatprice.models import SearchSpec
 from flatprice.offers import BUY, RENT, profile
+from flatprice.tax.engine import BreakevenAssumptions
 
 
 class ScrapeConfig(BaseModel):
@@ -88,6 +89,8 @@ class Config(BaseModel):
     searches: list[SearchSpec] = Field(default_factory=list)
     scrape: ScrapeConfig = Field(default_factory=ScrapeConfig)
     tax_profile: TaxProfileConfig = Field(default_factory=TaxProfileConfig)
+    # Break-even premium assumptions for flats for sale; the website lets each viewer change them.
+    breakeven: BreakevenAssumptions = Field(default_factory=BreakevenAssumptions)
     scoring: ScoringConfig = Field(default_factory=ScoringConfig)
     # Scoring of flats for sale (searches with `offer_type: buy`).
     scoring_buy: ScoringConfig = Field(

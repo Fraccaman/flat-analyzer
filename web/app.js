@@ -1,4 +1,4 @@
-import { makeTaxCalculator, tablesUsable, multiplierPct } from "./tax.js";
+import { makeTaxCalculator, tablesUsable, multiplierPct, premiumForDelta, BREAKEVEN_DEFAULTS } from "./tax.js";
 import { COMPONENTS, recompute } from "./score.js";
 import { VERDICTS, VERDICT_BY_ID, KINDS, GREAT_MIN_P, annotate, meetsVerdict, divergingBar, summarize, fairRange } from "./deal.js";
 import { OFFERS, offerFromSearch, offerHref } from "./offers.js";
@@ -44,6 +44,7 @@ const state = {
   defaults: null,
   profile: null,
   weights: null,
+  breakeven: null, // break-even premium assumptions (flats for sale), see tax.js
   calc: null,
   sort: { key: "score", dir: "desc" },
   cap: 0, // set from capStep() in main
@@ -194,10 +195,11 @@ document.addEventListener(
 /* ---------- settings persistence ---------- */
 // The tax profile is shared by both offer types (and the Estimate page); weights are per offer type.
 function loadStored() {
-  return { profile: readStore(SETTINGS_KEY).profile, weights: readStore(OFFER.weightsKey).weights };
+  const s = readStore(SETTINGS_KEY);
+  return { profile: s.profile, breakeven: s.breakeven, weights: readStore(OFFER.weightsKey).weights };
 }
 function saveStored() {
-  writeStore(SETTINGS_KEY, { profile: state.profile });
+  writeStore(SETTINGS_KEY, { profile: state.profile, breakeven: state.breakeven });
   writeStore(OFFER.weightsKey, { weights: state.weights });
 }
 function parseHash() {
@@ -212,6 +214,14 @@ function parseHash() {
     if (isFinite(+wealth) && wealth !== "") out.profile.taxable_wealth = +wealth;
     if (isFinite(+ref) && ref !== "") out.profile.reference_bfs = +ref;
   }
+  const b = params.get("b");
+  if (b) {
+    const [years, rate, resale] = b.split(",").map((x) => (x === "" ? NaN : Number(x)));
+    out.breakeven = {};
+    if (years > 0) out.breakeven.years = years;
+    if (rate > -1) out.breakeven.rate = rate;
+    if (resale >= 0 && resale <= 1) out.breakeven.resale = resale;
+  }
   const w = params.get("w");
   if (w) {
     const vals = w.split(",").map(Number);
@@ -224,7 +234,10 @@ function parseHash() {
 }
 const profileHash = (p) => `p=${p.filing},${p.taxable_income},${p.taxable_wealth},${p.reference_bfs}`;
 function writeHash() {
-  const hash = `${profileHash(state.profile)}&w=${MODE_COMPONENTS.map((k) => state.weights[k] ?? 0).join(",")}`;
+  const be = state.breakeven;
+  const hash =
+    `${profileHash(state.profile)}&w=${MODE_COMPONENTS.map((k) => state.weights[k] ?? 0).join(",")}` +
+    (OFFER.buy ? `&b=${be.years},${be.rate},${be.resale}` : "");
   history.replaceState(null, "", "#" + hash);
   updateModeLinks();
 }
@@ -703,6 +716,7 @@ function muniTooltip(feature) {
     if (state.calc) {
       const d = state.calc.delta(p.bfs);
       s += `<br>${t("Your tax Δ/month vs reference:")} ${isNum(d) ? signed(d) + " CHF" : "–"}`;
+      if (OFFER.buy) s += `<br>${premiumLabel()}: ${premiumHtml(d)}`;
     }
   }
   return s;
@@ -772,6 +786,9 @@ function popupHtml(l) {
   kv.push(
     [t("Comparables"), compsText(l) ? `${l.n_comps}${compLinks ? ` <span class="comps">${compLinks}</span>` : ""}` : t("model only")],
     [t("Tax Δ / month"), isNum(l.tax_delta_month) ? `${signed(l.tax_delta_month)} CHF` : "–"],
+    ...(OFFER.buy
+      ? [[`<span title="${esc(PREMIUM_TITLE())}">${premiumLabel()}</span>`, premiumHtml(l.tax_delta_month)]]
+      : []),
     [t("Rooms · m²"), `${isNum(l.rooms) ? l.rooms : "–"} · ${chf(l.living_space_m2)}`],
     ["CHF/m²", isNum(l.chf_per_m2) ? m2Rate(l.chf_per_m2) : "–"],
     [t("Where"), esc(placeLabel(l))],
@@ -826,6 +843,21 @@ const TAX_TITLE = (l) =>
   OFFER.buy
     ? t("Your monthly income + wealth tax vs the reference municipality (CHF {y}/yr)", { y: chf(Math.abs(l.tax_delta_month) * 12) })
     : t("Your monthly tax vs the reference municipality; effective rent CHF {p}", { p: chf(l.effective_price) });
+/* ---------- break-even premium (flats for sale, see tax.js premiumForSaving) ---------- */
+const premiumLabel = () => t("Tax-worth premium ({n} yr)", { n: nf0.format(state.breakeven.years) });
+const PREMIUM_TITLE = () =>
+  t("Most worth paying for this flat over the same one in the reference municipality, from your tax saving over {n} years (rate {r}%, {s}% of it recovered on resale). Negative: the discount needed.", {
+    n: nf0.format(state.breakeven.years),
+    r: nf1.format(state.breakeven.rate * 100),
+    s: nf0.format(state.breakeven.resale * 100),
+  });
+/** Premium for a monthly tax delta under the viewer's assumptions, as HTML. */
+function premiumHtml(taxDeltaMonth) {
+  const v = premiumForDelta(taxDeltaMonth, state.breakeven);
+  if (v == null || Number.isNaN(v)) return "–";
+  if (!Number.isFinite(v)) return v > 0 ? "∞" : "−∞";
+  return `<span class="${signClass(-v)}">${signed(v)} CHF</span>`;
+}
 /** Points of a listing's history when there is a change worth charting, else null. */
 function chartPoints(l) {
   const pts = parseHistory(l?.price_history);
@@ -1055,6 +1087,9 @@ function fillSettingsForm() {
   f.taxable_income.value = state.profile.taxable_income;
   f.taxable_wealth.value = state.profile.taxable_wealth;
   f.reference_bfs.value = String(state.profile.reference_bfs);
+  f.be_years.value = state.breakeven.years;
+  f.be_rate.value = +(state.breakeven.rate * 100).toFixed(2);
+  f.be_resale.value = Math.round(state.breakeven.resale * 100);
   for (const k of COMPONENTS) {
     f["w_" + k].value = state.weights[k] ?? 0;
     f["w_" + k].nextElementSibling.textContent = Number(state.weights[k] ?? 0).toFixed(2);
@@ -1079,6 +1114,16 @@ function onSettingsChange() {
     taxable_income: Math.max(0, Number(f.taxable_income.value) || 0),
     taxable_wealth: Math.max(0, Number(f.taxable_wealth.value) || 0),
     reference_bfs: Number(f.reference_bfs.value),
+  };
+  const num = (el, lo, hi, scale, fallback) => {
+    const v = Number(el.value);
+    return el.value !== "" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) / scale : fallback;
+  };
+  state.breakeven = {
+    ...state.breakeven,
+    years: num(f.be_years, 1, 50, 1, state.breakeven.years),
+    rate: num(f.be_rate, 0, 20, 100, state.breakeven.rate),
+    resale: num(f.be_resale, 0, 100, 100, state.breakeven.resale),
   };
   for (const k of MODE_COMPONENTS) {
     state.weights[k] = Number(f["w_" + k].value);
@@ -1201,6 +1246,7 @@ function wire() {
   $("#reset-settings").addEventListener("click", () => {
     state.profile = { ...state.defaults.tax_profile };
     state.weights = { ...state.defaults.weights };
+    state.breakeven = { ...state.defaults.breakeven };
     fillSettingsForm();
     onSettingsChange();
   });
@@ -1260,6 +1306,7 @@ function wire() {
 const DEFAULTS = {
   tax_profile: { canton: "TI", filing: "single", taxable_income: 120000, taxable_wealth: 200000, reference_bfs: 5192 },
   weights: OFFER.defaultWeights,
+  breakeven: BREAKEVEN_DEFAULTS,
 };
 
 // Offer-type labels in the static HTML.
@@ -1295,6 +1342,7 @@ async function main() {
   state.defaults = {
     tax_profile: { ...DEFAULTS.tax_profile, ...(data.defaults?.tax_profile || {}) },
     weights: { ...DEFAULTS.weights, ...(data.defaults?.weights || {}) },
+    breakeven: { ...DEFAULTS.breakeven, ...(data.defaults?.breakeven || {}) },
   };
   state.listings = (data.listings || []).filter((l) => l && l.key != null);
   for (const l of state.listings) {
@@ -1307,6 +1355,7 @@ async function main() {
   const fromHash = parseHash();
   state.profile = { ...state.defaults.tax_profile, ...(stored.profile || {}), ...(fromHash.profile || {}) };
   state.weights = { ...state.defaults.weights, ...(stored.weights || {}), ...(fromHash.weights || {}) };
+  state.breakeven = { ...state.defaults.breakeven, ...(stored.breakeven || {}), ...(fromHash.breakeven || {}) };
 
   state.cap = capStep();
   renderMeta();
