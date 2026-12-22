@@ -104,6 +104,7 @@ export default {
   "Largest m²": "Più m²",
   "Lowest CHF/m²": "CHF/m² più basso",
   "Lowest tax Δ": "Δ imposte più basso",
+  "Newest": "Più recenti",
   "Longest listed": "Online da più tempo",
   "Biggest price cut": "Ribasso maggiore",
   "Municipality A–Z": "Comune A–Z",

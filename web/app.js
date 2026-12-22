@@ -418,6 +418,7 @@ const SORTS = {
   living_space_m2: { label: t("Largest m²"), dir: "desc" },
   chf_per_m2: { label: t("Lowest CHF/m²"), dir: "asc" },
   tax_delta_month: { label: t("Lowest tax Δ"), dir: "asc" },
+  first_seen: { label: t("Newest"), dir: "desc", get: (l) => Date.parse(l.first_seen) },
   days_on_market: { label: t("Longest listed"), dir: "desc" },
   price_change_pct: { label: t("Biggest price cut"), dir: "asc" },
   location: { label: t("Municipality A–Z"), dir: "asc", get: (l) => placeLabel(l).toLowerCase() },
