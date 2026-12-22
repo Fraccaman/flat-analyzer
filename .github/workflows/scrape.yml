@@ -18,7 +18,8 @@ jobs:
     # Repo variable RUNNER: "macos-latest" runs Chrome on macOS like the machine the
     # BROWSER_COOKIES came from (DataDome flags Chrome on Linux + Xvfb after one page);
     # "self-hosted" for an own machine. Default: ubuntu-latest.
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    # Rebuild-only runs (skip_scrape) need no browser: always ubuntu-latest.
+    runs-on: ${{ inputs.skip_scrape && 'ubuntu-latest' || vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     permissions:
       contents: write   # push the database to the `data` branch
