@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-offer="{{offer}}">
+<head>
+  <meta charset="utf-8">
+  <!-- Template of the page of one flat: flatprice/site/flat_pages.py fills the fields in braces and
+       writes flat/<offer>/<key>.html, so every relative URL starts from the site root. -->
+  <base href="../../">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}}</title>
+  <meta name="description" content="{{description}}">
+  <meta name="robots" content="noindex">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Ticino Flat Deals">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{description}}">
+  {{image}}
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b7a55'/%3E%3Cpath d='M8 16 16 9l8 7v8h-5v-5h-6v5H8z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    try { const t = localStorage.getItem("flatprice.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script type="module" src="flat-page.js"></script>
+</head>
+<body class="flat-page">
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg>
+      </span>
+      <div>
+        <h1><a href="./">Ticino Flat Deals</a></h1>
+        <p class="meta" id="meta">Loading…</p>
+      </div>
+    </div>
+    <nav class="mode-switch" id="mode-switch" aria-label="Pages">
+      <a href="./" data-mode="rent">Rent</a>
+      <a href="./?mode=buy" data-mode="buy">Buy</a>
+      <a href="estimate.html" data-page="estimate">Estimate</a>
+      <a href="insights.html" data-page="insights">Overview</a>
+    </nav>
+    <button type="button" class="icon-btn lang-btn" id="lang">IT</button>
+    <button type="button" class="icon-btn theme-btn" id="theme" aria-label="Colour theme: auto" title="Colour theme: auto">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18V3z" fill="currentColor"/><circle cx="12" cy="12" r="8.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+    </button>
+  </header>
+
+  <main class="ins-main">
+    <div class="ins-wrap" id="flat">
+      <p class="hint">Loading…</p>
+    </div>
+  </main>
+  <script type="application/json" id="flat-data">{{data}}</script>
+</body>
+</html>

@@ -26,6 +26,9 @@ export default {
   "Terrace": "Terrazza",
   "Attic / penthouse": "Mansarda / attico",
   "Renovated / new": "Ristrutturato / nuovo",
+  "On the lakefront": "In riva al lago",
+  "Pool": "Piscina",
+  "High-end finish": "Finiture di pregio",
   "Enter the living space or the rooms": "Inserisci la superficie abitabile o i locali",
   "to get an estimate. A location makes it much more precise.":
     "per ottenere una stima. Una posizione la rende molto più precisa.",
@@ -56,9 +59,12 @@ export default {
   "comparable listings, resized to yours": "annunci comparabili, riportati alla tua superficie",
   "≈ {p} for yours": "≈ {p} per il tuo",
   "Comparable listings": "Annunci comparabili",
-  "model + {n} comparable listings nearby": "modello + {n} annunci comparabili nei dintorni",
-  "model only (fewer than 3 similar listings nearby)": "solo modello (meno di 3 annunci simili nei dintorni)",
-  "model only (no location: area effects unknown)": "solo modello (nessuna posizione: effetti della zona sconosciuti)",
+  "What similar flats nearby are listed for: about <b>{p}</b> at your size. They are a cross-check and do not change the estimate.":
+    "A quanto sono offerti appartamenti simili nei dintorni: circa <b>{p}</b> per la tua superficie. Servono da riscontro e non cambiano la stima.",
+  "from the pricing model": "dal modello dei prezzi",
+  "from the pricing model (no location: area effects unknown)":
+    "dal modello dei prezzi (nessuna posizione: effetti della zona sconosciuti)",
+  "Fewer than 3 similar listings nearby to compare with.": "Meno di 3 annunci simili nei dintorni con cui confrontare.",
   "Without the living space this is a rough estimate (rooms only).":
     "Senza la superficie abitabile questa è una stima approssimativa (solo locali).",
   "Place the flat on the map: location is one of the biggest price factors.":
@@ -67,7 +73,6 @@ export default {
     "Questa posizione è fuori dai comuni su cui è stato addestrato il modello: usa la stima con cautela.",
   "It would rent for about <b>{rent}/mo</b> (range {lo}–{hi}), a gross yield of <b>{y}%</b>.":
     "Si affitterebbe a circa <b>{rent}/mese</b> (forbice {lo}–{hi}), un rendimento lordo del <b>{y}%</b>.",
-  "model error ±{e}": "errore del modello ±{e}",
   "Half of the flats like this one are listed between <b>{lo50}</b> and <b>{hi50}</b>{unit}, 8 in 10 between {lo80} and {hi80}. The spread is the difference between flats the model cannot see: condition, light, view, the exact building.":
     "Metà degli appartamenti come questo sono offerti tra <b>{lo50}</b> e <b>{hi50}</b>{unit}, 8 su 10 tra {lo80} e {hi80}. La forbice è la differenza tra appartamenti che il modello non vede: stato, luce, vista, l'edificio esatto.",
   "half between {lo}–{hi}": "metà tra {lo}–{hi}",
@@ -77,4 +82,5 @@ export default {
     "Questa versione non ha un modello addestrato per questo tipo di offerta.",
   "No fitted model in this build.": "Nessun modello addestrato in questa versione.",
   "Model fitted on {what} · updated {date}": "Modello addestrato su {what} · aggiornato il {date}",
+  "typical error of the estimate ±{e}": "errore tipico della stima ±{e}",
 };

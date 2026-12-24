@@ -9,6 +9,7 @@ import { $, isNum, nf0, nf1, esc, loadJson, initPage, offerText, fmtDate, fmtDat
 import {
   MIN_AREA_N,
   PREMIUMS,
+  PREMIUM_M2,
   share,
   yearsOfRent,
   summarize,
@@ -275,7 +276,7 @@ function renderPremiums(cards) {
   return section(
     "prem",
     t("What adds value"),
-    asideHint(t("model premium on the price, everything else equal")),
+    asideHint(t("effect on the price of an {m2} m² flat, everything else equal", { m2: PREMIUM_M2 })),
     table({
       cls: "ins-prem",
       caption: t("Price premium per feature, from the pricing model"),
@@ -284,7 +285,8 @@ function renderPremiums(cards) {
     }) +
       hint(
         t(
-          "From the hedonic model behind the fair prices: the same flat (size, rooms, place, age) with and without the feature. Ads are not always complete, so small effects are noisy.",
+          "From the pricing model behind the fair prices: the same {m2} m² flat (rooms, place, age) with and without the feature. Ads are not always complete, so small effects are noisy.",
+          { m2: PREMIUM_M2 },
         ),
       ),
   );
@@ -357,7 +359,7 @@ function renderTax(datas) {
       caption: t("Monthly tax difference by municipality"),
       head: [th(t("Municipality")), th("", { sr: t("bar") }), th(t("Tax Δ"), { cls: "num" }), th(t("Listings"), { cls: "num ins-sec" })],
       rows: rows.map(row),
-    }) + hint(`${t("Default profile")}${who ? ` (${esc(who)})` : ""}. ${t("Set your own on the Rent or Buy page: the deals there use it.")}`),
+    }) + hint(`${t("Default profile")}${who ? ` (${esc(who)})` : ""}. ${t("Set your own on the Rent or Buy page: every listing there shows your tax difference next to the deal.")}`),
   );
 }
 
@@ -476,7 +478,7 @@ function render(data, lakes) {
     `<div class="ins-cols">${renderPremiums(cards)}${renderTax(offers.map((o) => data[o]))}</div>`,
     renderLocation(s),
     renderDatabase(Object.fromEntries(offers.map((o) => [o, data[o].stats?.database]))),
-    `<p class="hint ins-foot">${t("Regular flats only (no takeovers, short stays or flagged ads). Verdicts use the default tax profile.")}</p>`,
+    `<p class="hint ins-foot">${t("Regular flats only (no takeovers, short stays or flagged ads). Verdicts compare the price with the fair price; tax does not count.")}</p>`,
   ]);
 }
 

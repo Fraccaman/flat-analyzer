@@ -180,26 +180,32 @@ breakeven:
   buy_cost: 0.0               # purchase costs as a share of price (notary, registry)
   holding: 0.0                # yearly costs per CHF of value (property + wealth tax)
 
-# Score = weighted mix of component percentiles (0..100). Tweakable in the UI.
+# Score = weighted mix of component percentiles (0..100), see flatprice/analysis/score.py.
+# Tweakable in the UI. "Is it a good price?" and "how far can that be trusted?" make
+# up the default score. The other components stay available as sliders: tax says
+# which town suits you, not whether the price is low, and neither a price cut nor a
+# long time on the market was found to go with a better deal.
 scoring:
   weights:
-    value: 0.55               # rent vs hedonic fair rent
-    tax: 0.25                 # monthly tax saving vs reference municipality
-    price_drop: 0.10          # rent reduced since first seen
-    market_time: 0.10         # long time on market -> negotiable
+    value: 0.70               # rent vs model fair rent (shrunk)
+    evidence: 0.30            # few open questions (flatprice/analysis/explain.py)
+    tax: 0.0                  # monthly tax saving vs reference municipality
+    price_drop: 0.0           # rent reduced since first seen
+    market_time: 0.0          # long time on market
   min_listings_for_model: 30
   history_days: 90            # delisted ads seen in the last 90 days also train the model
 
 # Scoring of flats for sale. Same components, plus `yield`: the gross yield
-# (estimated rent from the rent model x 12 / price). The tax delta is not added
-# to the price; it only counts through the `tax` component.
+# (estimated rent from the rent model x 12 / price), which mostly repeats `value`.
+# The tax delta is not added to the price; it only counts through the `tax` component.
 scoring_buy:
   weights:
-    value: 0.45               # price vs hedonic fair price
-    yield: 0.20               # gross yield (estimated rent / price)
-    tax: 0.15
-    price_drop: 0.10
-    market_time: 0.10
+    value: 0.70               # price vs model fair price (shrunk)
+    evidence: 0.30
+    tax: 0.0
+    price_drop: 0.0
+    market_time: 0.0
+    yield: 0.0                # gross yield (estimated rent / price)
   min_listings_for_model: 30
   history_days: 90
 

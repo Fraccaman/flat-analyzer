@@ -4,9 +4,11 @@
 
 import common from "./common.js";
 import listings from "./listings.js";
+import explain from "./explain.js";
 import estimate from "./estimate.js";
+import flat from "./flat.js";
 import overview from "./overview.js";
 import data from "./data.js";
 
-export const PARTS = { common, listings, estimate, overview, data };
+export const PARTS = { common, listings, explain, estimate, flat, overview, data };
 export default Object.assign({}, ...Object.values(PARTS));

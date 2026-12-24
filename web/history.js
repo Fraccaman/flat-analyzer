@@ -1,5 +1,5 @@
-// Price-history step chart for the map popup. Pure functions, no DOM: app.js
-// renders the SVG string and wires the crosshair readout (hover + arrow keys).
+// Price-history step chart for the map popup and the flat page. Pure functions, no DOM:
+// listing-view.js renders the SVG string and wires the crosshair readout (hover + arrow keys).
 //
 // Input: l.price_history = [[YYYY-MM-DD, price], ...] (flatprice/store.py
 // price_history): one point per price change plus the latest sighting.
@@ -7,7 +7,8 @@
 // prices are labelled directly; every point is also listed in the "All prices"
 // table under the chart, so the hover readout never gates a value.
 
-const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+import { esc, isNum } from "./format.js";
+
 const DAY = 86400000;
 
 /** Valid points in time order: [{date, t, price}]. */
@@ -54,7 +55,6 @@ export function historyGeometry(points, { width = 256, height = 72, pad = { l: 4
 }
 
 const r = (v) => Math.round(v * 10) / 10;
-const escAttr = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /**
  * SVG markup (styled by .hist-* classes in style.css, so it follows the theme).
@@ -70,15 +70,15 @@ export function historySvg(geo, fmtPrice, fmtDate, label = "Price history") {
   const labelY = (p) => Math.max(11, r(p.y - 8));
   const lastDot = last.price !== points[points.length - 2]?.price ? "" : `<circle class="hist-end" cx="${r(last.x)}" cy="${r(last.y)}" r="3.5"/>`;
   return (
-    `<svg class="hist-svg" viewBox="0 0 ${width} ${height}" width="100%" role="img" tabindex="0" aria-label="${escAttr(label)}">` +
+    `<svg class="hist-svg" viewBox="0 0 ${width} ${height}" width="100%" role="img" tabindex="0" aria-label="${esc(label)}">` +
     `<line class="hist-axis" x1="${plot.x0}" x2="${plot.x1}" y1="${plot.y1 + 0.5}" y2="${plot.y1 + 0.5}"/>` +
     `<path class="hist-line" d="${geo.path}"/>` +
     marks +
     lastDot +
-    `<text class="hist-val" x="${plot.x0}" y="${labelY(first)}" text-anchor="start">${escAttr(fmtPrice(first.price))}</text>` +
-    `<text class="hist-val" x="${plot.x1}" y="${labelY(last)}" text-anchor="end">${escAttr(fmtPrice(last.price))}</text>` +
-    `<text class="hist-date" x="${plot.x0}" y="${height - 4}" text-anchor="start">${escAttr(fmtDate(first.date))}</text>` +
-    `<text class="hist-date" x="${plot.x1}" y="${height - 4}" text-anchor="end">${escAttr(fmtDate(last.date))}</text>` +
+    `<text class="hist-val" x="${plot.x0}" y="${labelY(first)}" text-anchor="start">${esc(fmtPrice(first.price))}</text>` +
+    `<text class="hist-val" x="${plot.x1}" y="${labelY(last)}" text-anchor="end">${esc(fmtPrice(last.price))}</text>` +
+    `<text class="hist-date" x="${plot.x0}" y="${height - 4}" text-anchor="start">${esc(fmtDate(first.date))}</text>` +
+    `<text class="hist-date" x="${plot.x1}" y="${height - 4}" text-anchor="end">${esc(fmtDate(last.date))}</text>` +
     `<line class="hist-cross" x1="0" x2="0" y1="${plot.y0 - 6}" y2="${plot.y1}" visibility="hidden"/>` +
     `<circle class="hist-focus" r="5" cx="0" cy="0" visibility="hidden"/>` +
     `<rect class="hist-hit" x="0" y="0" width="${width}" height="${height}"/>` +

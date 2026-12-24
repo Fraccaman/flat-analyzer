@@ -6,6 +6,7 @@ import json
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from flatprice.analysis.fair_price import listing_kind
 from flatprice.analysis.score import deal_fields, score
@@ -96,6 +97,10 @@ def test_deal_fields_without_tax_in_price():
     assert with_tax["effective_price"].iloc[0] == 799800
     assert no_tax["effective_price"].iloc[0] == 800000
     assert no_tax["saving"].iloc[0] == 200000
+    # ln(.8) / sqrt(.1^2 + .05); the tax is in the saving of rentals only and never in the verdict
+    assert no_tax["deal_z"].iloc[0] == with_tax["deal_z"].iloc[0] == pytest.approx(np.log(0.8) / np.sqrt(0.06))
+    assert with_tax["saving_adj"].iloc[0] - no_tax["saving_adj"].iloc[0] == pytest.approx(200)
+    assert no_tax["verdict"].tolist() == with_tax["verdict"].tolist() == ["good"]
 
 
 def test_yield_component_counts_only_with_weight():
@@ -107,6 +112,15 @@ def test_yield_component_counts_only_with_weight():
     assert info["tax_in_price"] is False and "yield" in info["components_used"]
     out, _ = score(df, {"value": 0.5, "yield": 0.0})
     assert out["score"].isna().all()
+
+
+def test_non_flats_for_sale_are_not_scored():
+    df = pd.DataFrame({"key": list("abcd"), "price": [8e5, 9e5, 1e6, 3e5], "fair_price": 1e6, "fair_sigma_log": 0.2,
+                       "listing_kind": ["regular", "regular", "regular", "building"]})
+    out, info = score(df, {"value": 1.0}, offer_type="buy")
+    assert out["key"].tolist() == ["a", "b", "c", "d"] and out["score"].tolist()[:3] == [100.0, 50.0, 0.0]
+    assert out["score"].isna().tolist() == out["verdict"].isna().tolist() == [False] * 3 + [True]
+    assert info["n_reference"] == 3
 
 
 def _sales(n=160, seed=1):
@@ -140,6 +154,10 @@ def test_pipeline_buy(fake_modules):  # noqa: F811
     assert (df["effective_price"] == df["price"]).all()  # tax not added to the price
     planted = df.set_index("key").loc[["homegate:0b", "homegate:1b"], "verdict"]
     assert set(planted) <= {"great", "good"}
+    # a sale without a verdict has no yield either, so it cannot lead that ranking
+    frame.loc[frame["key"] == "homegate:9b", "title"] = "Villa a Dubai"
+    df = analyze(frame, cfg, offer_type="buy")[0].set_index("key")
+    assert not df.loc["homegate:9b", "scorable"] and np.isnan(df.loc["homegate:9b", "gross_yield_pct"])
     assert "median_price" in info["stats"]["municipalities"][0]
     json.dumps(info, default=str)
     # the rent analysis ignores the sales

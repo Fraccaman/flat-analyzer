@@ -11,9 +11,9 @@ import pandas as pd
 import pytest
 
 from flatprice.analysis.clean import clean
+from flatprice.analysis import fair_price as fp
 from flatprice.analysis.fair_price import fit_fair_price, listing_kind
-from flatprice.analysis.score import (TAU2_FLOOR, deal_fields, estimate_tau2, norm_cdf, percentile_midrank, score,
-                                      verdict_for)
+from flatprice.analysis.score import TAU2_FLOOR, component, deal_fields, estimate_tau2, score, verdict_for
 from flatprice.config import Config
 
 AREAS = ["Centro", "Besso", "Molino", "Paradiso"]
@@ -86,7 +86,7 @@ def test_clean_bounds_and_normalization():
 # ---------------------------------------------------------------- fair rent
 def test_fair_rent_recovers_planted_deals():
     df, info = fit_fair_price(synthetic(200))
-    assert info["method"] == "ols" and info["n"] == 200
+    assert info["method"] == "ridge" and info["n"] == 200
     assert info["r2"] > 0.8  # out-of-fold
     assert 0.6 < info["coefs"]["log_m2"] < 1.0
     for i in (0, 1, 2):
@@ -105,8 +105,45 @@ def test_fair_rent_is_out_of_fold():
     d.loc[7, "price"] *= 3
     df, _ = fit_fair_price(d)
     base, _ = fit_fair_price(synthetic(200))
-    assert abs(df.loc[7, "fair_price"] / base.loc[7, "fair_price"] - 1) < 0.05
+    assert df.loc[7, "fair_price"] == base.loc[7, "fair_price"]  # not at all
     assert df.loc[7, "deal_pct"] > 150
+
+
+def test_one_new_ad_barely_moves_the_other_estimates():
+    d = synthetic(200)
+    d["flat_id"] = d["key"]
+    more = pd.concat([synthetic(200, seed=9)[9:10].assign(key="homegate:new", flat_id="homegate:new"), d], ignore_index=True)
+    for frame in (d, more):
+        frame["offer_type"] = "buy"  # with boosted trees
+    assert (fp.prepare(more)[3][1:] == fp.prepare(d)[3]).all()
+    move = np.log(fit_fair_price(more)[0]["fair_price"].to_numpy()[1:] / fit_fair_price(d)[0]["fair_price"].to_numpy())
+    assert np.median(np.abs(move)) < 0.01
+
+
+def test_suspicious_ads_are_no_comparables():
+    d = synthetic(200)
+    d.loc[8, "price"] *= 0.3
+    df, _ = fit_fair_price(d)
+    assert df.loc[8, "suspicious"]
+    assert not any("homegate:8" in c for c in df["comps"])
+
+
+def test_a_listing_without_municipality_does_not_break_the_tax():
+    from flatprice.analysis.pipeline import compute_tax
+
+    df = pd.DataFrame({"price": [2000.0, 2100.0], "municipality_bfs": pd.array([5192, None], dtype="Int64")})
+    out, _ = compute_tax(df, Config())
+    assert np.isfinite(out["tax_annual"][0]) and np.isnan(out["tax_annual"][1])
+
+
+@pytest.mark.parametrize("title, kind", [
+    ("Attico con vista su Campione d'Italia", "regular"),
+    ("3.5 locali a 5 minuti dal confine con l'Italia", "regular"),
+    ("Appartamento a Campione d'Italia", "abroad"),
+    ("Casa a Porlezza, Italia", "abroad"),
+])
+def test_a_view_of_italy_is_not_abroad(title, kind):
+    assert listing_kind(pd.DataFrame({"title": [title], "offer_type": ["buy"]})).tolist() == [kind]
 
 
 def test_comparables_exclude_self_and_duplicates():
@@ -119,8 +156,145 @@ def test_comparables_exclude_self_and_duplicates():
         assert row["key"] not in row["comps"]
         assert len(row["comps"]) <= 5
     assert "homegate:dup" not in df.loc[0, "comps"] and "homegate:0" not in df.loc[199, "comps"]
-    assert set(df["fair_method"].dropna()) <= {"blend", "hedonic"}
-    assert info["high"]["cv"]["final"]["rmse_log"] > 0
+    assert set(df["fair_method"]) == {"hedonic"}
+    assert info["high"]["rmse_log"] > 0
+
+
+def test_comparables_columns():
+    d = synthetic(200)
+    d["_train_only"] = [i >= 150 for i in range(200)]
+    df, info = fit_fair_price(d)
+    i = int(np.flatnonzero(df["n_comps"] >= 3)[0])
+    row, detail = df.loc[i], df.loc[i, "comps_detail"]
+    assert [c["key"] for c in detail][:5] == row["comps"] and len(detail) == row["n_comps"] <= 8
+    by_key = df.set_index("key")
+    slope = info["high"]["size_slope"]
+    for c in detail:
+        other = by_key.loc[c["key"]]
+        assert (c["price"], c["m2"], c["rooms"]) == (other["price"], other["living_space_m2"], other["rooms"])
+        assert c["active"] == (not other["_train_only"])
+        assert c["adjusted"] == pytest.approx(c["price"] * (row["living_space_m2"] / c["m2"]) ** slope, abs=0.51)
+    adjusted = [c["adjusted"] for c in detail]
+    assert row["comps_price"] == pytest.approx(np.median(adjusted), rel=1e-3)
+    assert row["comps_spread"] == pytest.approx(np.std(np.log(adjusted), ddof=1), abs=1e-3)
+    alone = df[df["n_comps"] < 3]
+    assert alone["comps_price"].isna().all() and (alone["comps_detail"].map(len) == 0).all()
+
+
+def test_exact_addresses_get_exact_comparables():
+    d = synthetic(200)
+    d["loc_approx"] = d.index % 2 == 0
+    df, _ = fit_fair_price(d)
+    pins = set(df.loc[df["loc_approx"], "key"])
+    near = df[~df["loc_approx"] & (df["n_comps"] == 8)]
+    assert len(near) > 20 and not any(pins & set(c) for c in near["comps"])
+
+
+def test_uncertainty_splits_the_cv_error():
+    d = synthetic(300)
+    d.loc[250:, "living_space_m2"] = np.nan
+    df, info = fit_fair_price(d)
+    hi, lo = df[df["model_confidence"] == "high"], df[df["model_confidence"] == "low"]
+    for rows, key in ((hi, "high"), (lo, "fallback")):
+        r = np.log(rows["price"] / rows["fair_price"])
+        assert info[key]["rmse_log"] == pytest.approx(np.sqrt(np.mean(r ** 2)), rel=1e-3)
+        assert rows["price_sigma_log"].iloc[0] == pytest.approx(info[key]["rmse_log"])
+    tau2 = info["high"]["tau2"]
+    assert tau2 == pytest.approx(fp.DEAL_SHARE * info["high"]["rmse_log"] ** 2) and info["fallback"]["tau2"] == tau2
+    assert hi["fair_sigma_log"].iloc[0] ** 2 + tau2 == pytest.approx(hi["price_sigma_log"].iloc[0] ** 2)
+    assert (lo["fair_sigma_log"] > hi["fair_sigma_log"].max()).all()
+
+
+def test_estimate_without_the_stated_size():
+    d = synthetic(300)
+    d.loc[250:, "living_space_m2"] = np.nan
+    d.loc[8, "living_space_m2"] *= 2  # twice the size its rooms and rent suggest
+    df, _ = fit_fair_price(d)
+    assert df.loc[:249, "fair_price_no_size"].notna().all() and df.loc[250:, "fair_price_no_size"].isna().all()
+    assert df.loc[8, "deal_pct"] < -30  # a "deal" only if the size is right
+    assert df.loc[8, "price"] / df.loc[8, "fair_price_no_size"] - 1 > -0.25
+
+
+def test_estimate_without_the_advertisers_words():
+    d = synthetic(300)
+    d["street"] = "Via Roma 1"
+    luxury = d.index % 5 == 0
+    d.loc[luxury, "title"] = "Appartamento di lusso"
+    d.loc[luxury, "price"] *= 1.5
+    d.loc[1, ["title", "street"]] = ["Prima fila lago", "Riva Paradiso 4"]
+    df, _ = fit_fair_price(d)
+    ratio = df["fair_price"] / df["fair_price_plain_words"]
+    assert (ratio[luxury] > 1.2).all() and (ratio[~luxury] == 1).all()  # the address still says "lakefront"
+    assert df.loc[[0, 1], ["f_luxury", "f_lakefront"]].to_numpy().tolist() == [[True, False], [False, True]]
+
+
+def test_building_evidence():
+    d = synthetic(300, cheap=(), expensive=())
+    d["loc_approx"] = False
+    d["flat_id"] = d["key"]
+    spot = d.loc[0, ["latitude", "longitude"]].to_numpy()
+    d.loc[[1, 2, 3, 4], ["latitude", "longitude"]] = spot
+    d.loc[[1, 2], "price"] *= 0.7  # two cheap flats in the building of flat 0
+    d.loc[2, "flat_id"] = d.loc[1, "flat_id"]  # ... that are ads of one flat
+    d.loc[3, "loc_approx"] = True  # on the same point by accident of its default pin
+    d.loc[4, "flat_id"] = d.loc[0, "flat_id"]  # the flat itself, advertised twice
+    df, _ = fit_fair_price(d)
+    assert df.loc[0, "building_n"] == 1  # flat 1/2 only
+    dev = np.log(df["price"] / df["fair_price"])
+    assert df.loc[0, "building_dev_log"] == pytest.approx(dev[[1, 2]].mean(), abs=1e-3)
+    assert df.loc[0, "building_dev_log"] < -0.25
+    assert df.loc[3, "building_n"] == 0 and np.isnan(df.loc[3, "building_dev_log"])
+    # without loc_approx a shared point may be a town's default pin: nothing is claimed
+    df, _ = fit_fair_price(d.drop(columns="loc_approx"))
+    assert (df["building_n"] == 0).all() and df["building_dev_log"].isna().all()
+
+
+def test_ads_without_an_address_take_the_place_they_name():
+    d = synthetic(200)
+    d.loc[:19, "loc_approx"] = True
+    d["loc_approx"] = d["loc_approx"].fillna(False).astype(bool)
+    d.loc[:19, "area"] = "Centro"
+    d.loc[:4, "title"] = "Trilocale a Besso"
+    d.loc[5:9, "title"] = "Trilocale a Barbengo"
+    d["place_conflict"] = None
+    d.loc[10:14, "place_conflict"] = "Paradiso"
+    d = fp._ensure_cols(d)
+    m = fp.model_places(d)
+    assert m["_area_fe"].iloc[[0, 5, 10, 15]].tolist() == ["Besso", "Lugano outskirts", "Paradiso", fp.NO_ADDRESS]
+    exact = d[~d["loc_approx"]]
+    assert m.loc[0, "_dist_center_km"] == exact.loc[exact["area"] == "Besso", "dist_center_km"].median()
+    assert m.loc[15, "_dist_center_km"] == exact["dist_center_km"].median()
+    pd.testing.assert_frame_equal(m.loc[20:, d.columns], d.loc[20:])  # the listing's own columns are untouched
+    assert (m.loc[20:, "_latitude"] == d.loc[20:, "latitude"]).all()
+
+
+def test_scam_limits():
+    df = pd.DataFrame({"price": [1200.0, 1201.0, 40.0, 30.0], "latitude": 46.0, "longitude": 8.95})
+    fair = np.array([2100.0, 2100.0, 100.0, 100.0])
+    assert fp.too_good(df, fair, 1200.0, sale=False).tolist() == [True, False, True, True]
+    assert fp.too_good(df, fair, 10.0, sale=False).tolist() == [False] * 4
+    assert fp.too_good(df, fair, 10.0, sale=True).tolist() == [False, False, False, True]  # 70% below, any price
+
+
+def test_flat_id_keeps_a_flats_ads_together():
+    d = synthetic(100)
+    d["flat_id"] = d["key"]
+    d.loc[7, "flat_id"] = d.loc[3, "flat_id"]  # same flat at another price and place
+    d.loc[8, "flat_id"] = None  # unknown: its own group
+    g = fp.flat_groups(d)
+    assert g[7] == g[3] and len(set(g)) == 99
+    df, _ = fit_fair_price(d)
+    assert df["key"].tolist() == d["key"].tolist()
+    assert d.loc[3, "key"] not in df.loc[7, "comps"]
+
+
+def test_sales_average_in_boosted_trees():
+    d = synthetic(200).assign(offer_type="buy")
+    df, info = fit_fair_price(d)
+    assert info["method"] == "ridge+trees" and set(df["fair_method"]) == {"hedonic+trees"}
+    assert (df["fair_price"] != df["hedonic_price"]).any() and info["r2"] > 0.8
+    again, _ = fit_fair_price(d)
+    assert (again["fair_price"] == df["fair_price"]).all()
 
 
 def test_listing_kind_and_training_exclusion():
@@ -159,17 +333,29 @@ def test_fair_rent_median_fallback_small_sample():
 
 
 # ---------------------------------------------------------------- percentile
-def test_percentile_midrank_ties():
+def test_component_midrank_ties():
     v = pd.Series([10.0, 20.0, 20.0, 30.0, np.nan])
-    p = percentile_midrank(v, pd.Series(True, index=v.index))
+    everybody = pd.Series(True, index=v.index)
+    p = component(v, everybody)
     # n=4; ranks 1, 2.5, 2.5, 4 -> 0, 50, 50, 100
     assert p.tolist()[:4] == [0.0, 50.0, 50.0, 100.0]
     assert np.isnan(p[4])
-    assert percentile_midrank(pd.Series([5.0, 5.0, 5.0]), pd.Series(True, index=range(3))).tolist() == [50.0] * 3
-    assert percentile_midrank(pd.Series([7.0]), pd.Series([True])).tolist() == [50.0]
-    # excluded rows are not in the reference set and get NaN
-    p2 = percentile_midrank(pd.Series([1.0, 2.0, 100.0]), pd.Series([True, True, False]))
-    assert p2.tolist()[:2] == [0.0, 100.0] and np.isnan(p2[2])
+    # no variance (or a single value) carries no information
+    assert component(pd.Series([5.0, 5.0, 5.0]), everybody[:3]).isna().all()
+    assert component(pd.Series([7.0]), everybody[:1]).isna().all()
+
+
+def test_component_ranks_other_rows_against_the_reference():
+    v = pd.Series([1.0, 2.0, 3.0, 4.0, 2.0, 2.5, 9.0, 0.0, 2.0])
+    ref = pd.Series([True] * 4 + [False] * 5)
+    scorable = pd.Series([True] * 8 + [False])
+    p = component(v, ref, scorable)
+    # reference rows: 100 * rank / 3; the others: 100 * (less + equal / 2) / 4
+    assert p.tolist()[:4] == [0.0, 33.3333, 66.6667, 100.0]
+    assert p.tolist()[4:8] == [37.5, 50.0, 100.0, 0.0]
+    assert np.isnan(p[8])  # neither
+    # an outlier that is not in the reference leaves everybody else where they were
+    assert component(v.replace(9.0, 900.0), ref, scorable)[:4].tolist() == p[:4].tolist()
 
 
 # ---------------------------------------------------------------- score
@@ -228,21 +414,24 @@ def test_zero_variance_component_is_dropped():
     assert (out.loc[ok, "score"] == np.floor(out.loc[ok, "comp_value"] * 10 + 0.5) / 10).all()
 
 
-def test_shrinkage_tau2_and_verdicts():
+def test_tau2_from_variance_or_from_the_model():
     lr = pd.Series([-0.3, 0.0, 0.3, 0.1])
     sig = pd.Series([0.1, 0.1, 0.2, 0.2])
-    assert estimate_tau2(lr, sig, pd.Series(True, index=lr.index)) == pytest.approx(np.var(lr) - np.mean(sig ** 2))
-    assert estimate_tau2(lr * 0, sig, pd.Series(True, index=lr.index)) == TAU2_FLOOR
-    assert norm_cdf(0.0) == pytest.approx(0.5, abs=1e-8)
-    for x in (-2.5, -1.0, 0.3, 1.96):
-        assert norm_cdf(x) == pytest.approx(0.5 * (1 + math.erf(x / math.sqrt(2))), abs=2e-7)
-    assert verdict_for(-25, 0.85) == "great" and verdict_for(-25, 0.7) == "good" and verdict_for(-25) == "good"
-    assert [verdict_for(p, 0.99) for p in (-20, -8, -7.9, 7.99, 8, 20, 20.01)] == \
-        ["great", "good", "fair", "fair", "pricey", "pricey", "over"]
-    assert verdict_for(float("nan")) is None
+    everybody = pd.Series(True, index=lr.index)
+    assert estimate_tau2(lr, sig, everybody) == pytest.approx(np.var(lr) - np.mean(sig ** 2))
+    assert estimate_tau2(lr * 0, sig, everybody) == TAU2_FLOOR
+    # the model ships price_sigma_log^2 = sigma^2 + tau2: read tau2 back, whatever the prices are
+    assert estimate_tau2(lr * 0, sig, everybody, np.sqrt(sig ** 2 + 0.03)) == pytest.approx(0.03)
+    assert estimate_tau2(lr, sig, everybody, sig * np.nan) == estimate_tau2(lr, sig, everybody)
 
 
-def test_parity_fixture():
+def test_verdict_thresholds():
+    assert [verdict_for(z) for z in (-9, -1.2816, -1.2815, -0.6745, -0.6744, 0, 0.6744, 0.6745, 1.2815, 1.2816, 9)] == \
+        ["great", "great", "good", "good", "fair", "fair", "fair", "pricey", "pricey", "over", "over"]
+    assert verdict_for(float("nan")) is None and verdict_for(None) is None
+
+
+def test_deal_fields_by_hand():
     """Same inputs and expected values as tests/js/parity.test.mjs."""
     f = pd.DataFrame({
         "key": list("ABCDEF"),
@@ -250,20 +439,91 @@ def test_parity_fixture():
         "tax_delta_month": [-60.0, 0, 25, np.nan, -20, 0],
         "fair_price": [2000.0, 2000, 2000, 1800, 2000, 2000],
         "fair_sigma_log": [0.11, 0.25, 0.11, 0.25, 0.4, 0.4],
-        "days_on_market": [10.0, 40, 95, np.nan, 5, 20],
-        "price_drop_pct": 0.0, "suspicious": False, "listing_kind": "regular",
     })
     d = deal_fields(f, 0.05).set_index("key")
+    # A: k = .05 / (.05 + .11^2); price_sigma = sqrt(.11^2 + .05); z = ln(1500 / 2000) / price_sigma
     assert d.loc["A", "shrink_k"] == pytest.approx(0.8051529790660226, abs=1e-12)
-    assert d.loc["A", "deal_pct_adj_eff"] == pytest.approx(-23.24073023814429, abs=1e-9)
-    assert d.loc["A", "p_below_fair"] == pytest.approx(0.9985885179338168, abs=1e-12)
+    assert d.loc["A", "price_sigma_log"] == pytest.approx(0.24919871588754225, abs=1e-12)
+    assert d.loc["A", "deal_z"] == pytest.approx(-1.1544283903196568, abs=1e-12)
+    # 2000 * (1 - (1500 / 2000)^k) + 60: the known tax saving is added in full, not shrunk
+    assert d.loc["A", "saving_adj"] == pytest.approx(473.5178149299625, abs=1e-9)
+    assert d.loc["A", "deal_pct_adj_eff"] == pytest.approx(-473.5178149299625 / 20, abs=1e-9)
+    assert d.loc["A", "price_lo"] == pytest.approx(1453.2088426232906, abs=1e-9)
+    assert d.loc["A", "price_lo"] * d.loc["A", "price_hi"] == pytest.approx(2000 ** 2)
+    assert d.loc["C", "saving_adj"] == pytest.approx(-495.4258623777, abs=1e-9)
     assert d.loc["D", "saving_adj"] == pytest.approx(242.38705340034795, abs=1e-9)
-    assert d.loc["E", "deal_z"] == pytest.approx(-0.6696986128890029, abs=1e-12)
-    assert d["verdict"].tolist() == ["great", "fair", "over", "good", "fair", "fair"]
-    s, info = score(f, {"value": 0.55, "tax": 0.25, "price_drop": 0.10, "market_time": 0.10})
-    assert info["tau2"] == TAU2_FLOOR
-    assert dict(zip(s["key"], s["score"])) == {"A": 91.7, "D": 67.5, "E": 58.9, "F": 41.1, "B": 31.7, "C": 11.1}
-    assert s["comp_price_drop"].isna().all()
+    assert d["verdict"].tolist() == ["good", "fair", "pricey", "good", "fair", "fair"]
+
+
+def test_tax_changes_savings_but_never_the_verdict():
+    f = pd.DataFrame({"price": [2000.0, 1400], "fair_price": 2000.0, "fair_sigma_log": 0.17,
+                      "price_sigma_log": 0.24, "tax_delta_month": [-900.0, 900]})
+    d = deal_fields(f, 0.0287)
+    assert d["verdict"].tolist() == ["fair", "great"]
+    assert d["deal_z"].tolist() == [0.0, pytest.approx(math.log(0.7) / 0.24)]
+    assert d["effective_price"].tolist() == [1100.0, 2300.0]
+    assert d["saving_adj"].iloc[0] == 900.0
+    assert deal_fields(f.drop(columns="tax_delta_month"), 0.0287)["verdict"].tolist() == ["fair", "great"]
+
+
+def test_only_flats_on_this_market_are_scored():
+    kinds = ["regular"] * 4 + ["takeover", "room", "abroad", "wanted", "not_flat", None, "regular", "regular"]
+    f = pd.DataFrame({
+        "key": list("abcdefghijkl"), "listing_kind": kinds,
+        "price": [1400.0, 1800, 2000, 2600, 1700, 500, 700, 900, 100, 2200, 400, 1000],
+        "fair_price": [2000.0] * 11 + [np.nan], "fair_sigma_log": 0.17, "price_sigma_log": 0.24,
+        "suspicious": [False] * 10 + [True, False],
+    })
+    out, info = score(f, {"value": 1.0})
+    m = out.set_index("key")
+    assert m.index[m.scorable].tolist() == ["a", "e", "b", "c", "j", "d"]
+    off = m.loc[list("fghikl")]
+    assert off[["score", "comp_value", "cheaper_than"]].isna().all().all() and off["verdict"].isna().all()
+    # reference = a, b, c, d, j; e (takeover) is ranked against them without joining them
+    assert info["n_reference"] == 5
+    assert m.loc[list("abcjd"), "comp_value"].tolist() == [100.0, 75.0, 50.0, 25.0, 0.0]
+    assert m.loc["e", "comp_value"] == 80.0  # 4 of 5 are worse
+    assert m.loc[list("abcjde"), "cheaper_than"].tolist() == [80.0, 60.0, 40.0, 20.0, 0.0, 80.0]
+    assert m.loc["e", "verdict"] == "good" and m.loc["e", "checks"] == ["takeover"]
+
+
+def test_evidence_component_ranks_open_questions():
+    f = pd.DataFrame({
+        "key": list("abcd"), "price": 1500.0, "fair_price": 2000.0, "fair_sigma_log": 0.17, "price_sigma_log": 0.24,
+        "price_basis": ["unknown", "split", "unknown", "split"], "loc_approx": [True, True, False, False],
+    })
+    out, info = score(f, {"value": 0.7, "evidence": 0.3})
+    m = out.set_index("key")
+    assert m["n_checks"].to_dict() == {"a": 2, "b": 1, "c": 1, "d": 0}
+    assert m["comp_evidence"].to_dict() == {"a": 0.0, "b": 50.0, "c": 50.0, "d": 100.0}
+    assert m["score"].to_dict() == {"a": 0.0, "b": 50.0, "c": 50.0, "d": 100.0}  # same price: value drops out
+    assert info["components_used"] == ["evidence"]
+
+
+def test_score_fixture_is_current():
+    """tests/fixtures/score_parity.json is what Python gives now (tests/js/parity.test.mjs checks JS)."""
+    from pathlib import Path
+
+    from scripts.make_score_fixture import build
+
+    path = Path(__file__).parent / "fixtures" / "score_parity.json"
+    stored, now = json.loads(path.read_text()), build()
+
+    def same(a, b, where):
+        if isinstance(a, dict):
+            assert a.keys() == b.keys(), where
+            for k in a:
+                same(a[k], b[k], f"{where}.{k}")
+        elif isinstance(a, list):
+            assert len(a) == len(b), where
+            for i, (x, y) in enumerate(zip(a, b)):
+                same(x, y, f"{where}[{i}]")
+        elif isinstance(a, float) or isinstance(b, float):
+            assert a == pytest.approx(b, abs=1e-6), where
+        else:
+            assert a == b, where
+
+    same(stored, now, "fixture")
 
 
 # ---------------------------------------------------------------- pipeline
@@ -294,7 +554,8 @@ def fake_modules(monkeypatch):
     geo.assign_municipality = assign_municipality
     geo.assign_area = assign_area
     from flatprice import geo as real_geo
-    for name in ("LUGANO_CENTER", "LUGANO_BFS", "LUGANO_QUARTERS"):  # used by the estimate model card
+    for name in ("LUGANO_CENTER", "LUGANO_BFS", "LUGANO_QUARTERS",  # used by the estimate model card
+                 "approximate_points", "place_conflict"):
         setattr(geo, name, getattr(real_geo, name))
 
     engine = types.ModuleType("flatprice.tax.engine")
@@ -324,7 +585,9 @@ def test_pipeline(fake_modules):
     assert len(df) == 199
     for c in ["fair_price", "deal_pct", "suspicious", "tax_delta_month", "tax_annual", "effective_price",
               "comp_value", "comp_tax", "comp_price_drop", "comp_market_time", "score", "municipality",
-              "fair_sigma_log", "shrink_k", "deal_pct_adj_eff", "p_below_fair", "verdict", "listing_kind"]:
+              "fair_sigma_log", "price_sigma_log", "shrink_k", "deal_pct_adj_eff", "deal_z", "cheaper_than",
+              "price_lo", "price_hi", "scorable", "checks", "pros", "n_checks", "comp_evidence", "verdict",
+              "listing_kind"]:
         assert c in df.columns
     para = df[df.municipality == "Paradiso"]
     assert (para["tax_delta_month"] == -100).all()
@@ -334,7 +597,9 @@ def test_pipeline(fake_modules):
     assert info["counts"]["listings"] == 199 and info["counts"]["input"] == 200
     assert info["model"]["r2"] > 0.8
     assert info["scoring"]["tau2"] >= info["scoring"]["tau2_floor"]
-    assert sum(info["counts"]["verdicts"].values()) == int((~df.suspicious & df.verdict.notna()).sum())
+    assert "p_below_fair" not in df.columns
+    assert info["counts"]["verdicts"] and info["scoring"]["n_reference"] == info["counts"]["scorable"]
+    assert sum(info["counts"]["verdicts"].values()) == int((df.scorable & df.verdict.notna()).sum())
     munis = {m["municipality"]: m for m in info["stats"]["municipalities"]}
     assert munis["Paradiso"]["tax_delta_month"] == -100 and munis["Nowhere"]["tax_delta_month"] is None
     assert munis["Lugano"]["multiplier"] == 0.7
@@ -366,6 +631,69 @@ def test_clean_drops_room_count_implausible_for_price():
     assert math.isnan(out.loc[0, "rooms"]) and out.loc[1:, "rooms"].notna().all()
 
 
+@pytest.mark.parametrize("title, kind", [
+    ("Cerco appartamento 3.5 locali a Lugano", "wanted"),
+    ("Cercasi subentrante per appartamento 3.5", "takeover"),
+    ("Cerchiamo inquilino per appartamento", "regular"),
+    ("Ufficio in centro", "not_flat"),
+    ("Appartamento/ufficio 4.5 locali", "regular"),
+    ("Posteggio coperto", "not_flat"),
+    ("Appartamento 3.5 locali con posteggio", "regular"),
+    ("Appartamento con cabina armadio", "regular"),
+    ("Stanza per studentessa", "room"),
+    ("Camere in affitto a Lugano", "room"),
+    ("Appartamento con 2 camere in centro", "regular"),
+    ("Wohnung, unbefristet", "regular"),
+    ("Wohnung befristet", "short_term"),
+])
+def test_listing_kind_rental_titles(title, kind):
+    assert listing_kind(pd.DataFrame({"title": [title], "offer_type": ["rent"]})).tolist() == [kind]
+
+
+@pytest.mark.parametrize("title, kind", [
+    ("Stabile di 6 appartamenti", "building"),
+    ("Palazzina signorile, appartamento 4.5", "regular"),
+    ("Appartamento in stabile di recente costruzione", "regular"),
+    ("Casa indipendente con giardino", "building"),
+    ("Stabile a reddito, nuda proprietà", "encumbered"),
+    ("Villa a Dubai", "abroad"),
+])
+def test_listing_kind_sale_titles(title, kind):
+    assert listing_kind(pd.DataFrame({"title": [title], "offer_type": ["buy"]})).tolist() == [kind]
+
+
+def test_listing_kind_category_and_postcode():
+    df = pd.DataFrame({
+        "title": ["Luminosa e centrale", "Weekly stay", "Bella vista", "Bella vista", "Bella vista"],
+        "categories": [["SINGLE_ROOM"], ["SINGLE_ROOM"], [], [], []],
+        "postal_code": ["6900", None, "21016", "CH-6900", ""],
+    })
+    assert listing_kind(df).tolist() == ["room", "short_term", "abroad", "regular", "regular"]
+
+
+def test_clean_low_sale_rate_blames_the_price_when_the_size_is_normal():
+    df = synthetic(6).iloc[:4].copy()
+    df["offer_type"] = "buy"
+    df["price"] = [150_000.0, 150_000.0, 900_000.0, 900_000.0]
+    df["living_space_m2"], df["rooms"] = [115.0, 390.0, 110.0, 110.0], [4.5, 2.5, 4.5, 4.5]
+    out = clean(df, offer_type="buy")
+    assert out["data_suspect"].tolist() == [True, False, False, False]
+    assert out.loc[0, "living_space_m2"] == 115
+    assert math.isnan(out.loc[1, "living_space_m2"])  # 156 m2 per room: the size is wrong
+
+
+def test_clean_large_flats_and_unfurnished_titles():
+    df = synthetic(6)
+    df.loc[[0, 1, 2], "living_space_m2"], df.loc[[0, 1, 2], "rooms"] = [450.0, 450.0, 700.0], 8.5
+    df.loc[[0, 1, 2], "price"] = [9000.0, 1500.0, 14000.0]
+    df["title"] = ["a", "b", "c", "Appartamento non arredato", "Unfurnished flat", "Appartamento arredato"]
+    df["is_furnished"] = [False, False, False, True, False, False]
+    out = clean(df)
+    assert out.loc[0, "living_space_m2"] == 450  # CHF 20 per m2: a large flat, not a typo
+    assert out.loc[[1, 2], "living_space_m2"].isna().all()
+    assert out["is_furnished"].tolist() == [False, False, False, False, False, True]
+
+
 def test_with_history_adds_recent_delisted_rows_for_training_only():
     from flatprice.analysis.pipeline import _published, with_history
 
@@ -390,7 +718,7 @@ def test_train_only_rows_train_but_are_not_evaluated():
     df["_train_only"] = [i >= 80 for i in range(120)]
     out, info = fit_fair_price(df)
     assert out["fair_price"].notna().all()
-    assert info["high"]["cv"]["final"]["n"] == 80  # CV metrics on the published rows only
+    assert info["high"]["n_cv"] == 80  # CV metrics on the published rows only
     assert info["n"] == 120  # but all rows trained the model
 
 

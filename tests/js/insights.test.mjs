@@ -14,6 +14,7 @@ import {
   premiums,
   premiumLabel,
   PREMIUMS,
+  PREMIUM_M2,
   verdictCounts,
   taxByMunicipality,
   yearsOfRent,
@@ -92,6 +93,19 @@ test("premiums turn log coefficients into % on the price", () => {
   const high = PREMIUMS.find((x) => x.id === "high");
   assert.equal(premiumLabel(high, card), "Floor 4+");
   assert.equal(premiumLabel(high, {}), "High floor");
+});
+
+test("premiums are stated for a flat of PREMIUM_M2 whatever size the model is centred on", () => {
+  const names = ["lake_view", "log_m2:lake_view", "log1p_dist_lake_km", "log_m2:log1p_dist_lake_km"];
+  const card = (ref, beta) => ({ size: { ref }, classes: { high: { names, beta } } });
+  // the same model written around 80 m2 and around 40 m2
+  const k = Math.log(80 / 40);
+  const at80 = premiums(card(80, [0.1, 0.3, -0.2, -0.1]));
+  const at40 = premiums(card(40, [0.1 - 0.3 * k, 0.3, -0.2 + 0.1 * k, -0.1]));
+  assert.equal(PREMIUM_M2, 80);
+  close(at80.lake_view, (Math.exp(0.1) - 1) * 100);
+  close(at40.lake_view, at80.lake_view);
+  close(at40.lakefront, at80.lakefront);
 });
 
 test("taxByMunicipality merges offer types and sorts cheapest first", () => {

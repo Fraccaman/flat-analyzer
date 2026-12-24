@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from flatprice.analysis import fair_price as fp
-from flatprice.analysis.estimate import Z50, Z80, comps_pool, estimate, regressors
+from flatprice.analysis.estimate import Z50, Z80, boost_inputs, comps_pool, estimate, regressors
 from flatprice.config import Config
 from tests.test_analysis import fake_modules, synthetic  # noqa: F401 (fixture)
 
@@ -37,24 +37,34 @@ def test_card_is_json_and_complete(fitted):
     assert set(card["classes"]) <= {"high", "low"} and "high" in card["classes"]
     hi = card["classes"]["high"]
     assert len(hi["names"]) == len(hi["beta"]) and hi["names"][0] == "intercept"
-    assert hi["sigma_hedonic"] > 0 and hi["tau2"] >= 0
+    assert hi["sigma"] > 0 and hi["tau2"] > 0
+    # sigma and tau2 split the CV error of flats with m2; their sum is that error
+    assert hi["sigma"] ** 2 + hi["tau2"] == pytest.approx(info["model"]["rmse_log"] ** 2)
 
 
-def test_regressors_match_the_model_design(fitted):
-    """The card rebuilds exactly the regressors fair_price._design builds for the row."""
-    df, info = fitted
-    card = info["estimator"]
-    names = card["classes"]["high"]["names"]
-    row = df.iloc[[7]].copy()
-    m = fp.add_features(fp._ensure_cols(row))
-    m["_area_fe"] = row["area"].where(row["area"].isin(card["ctx"]["areas"]), "other").to_numpy()
-    ctx = fp._Ctx(card["ctx"]["areas"], card["ctx"]["dist_fill"], card["ctx"]["lake_fill"], card["ctx"]["rooms_per_m2"])
-    X, design_names, _ = fp._design(m, ctx, True, fp.ModelSpec())
-    assert design_names == names
-    x = regressors(card, "high", _prop(row.iloc[0]))
-    # "utilities" is the training share for a new flat; every synthetic listing states it
-    assert card["ctx"]["f_utilities_mean"] == 1.0
-    assert [x[n] for n in names] == pytest.approx(X[0].tolist())
+@pytest.mark.parametrize("with_m2", [True, False])
+def test_inputs_match_the_model_design(with_m2):
+    """The card rebuilds exactly the inputs fair_price builds for a row, for both models."""
+    raw = synthetic(200)
+    raw["dist_lake_km"] = raw["dist_center_km"] * 0.6
+    raw["title"] = ["Attico di lusso con vista lago", "Prima fila lago con piscina", "Bilocale con giardino", ""] * 50
+    raw["floor"] = [None, 0, 2, 7] * 50
+    df, ctx, _, _ = fp.prepare(raw)
+    card = {"ctx": {**ctx.__dict__, "f_utilities_mean": 1.0}, "high_floor": fp.HIGH_FLOOR, "year_buckets": fp.YEAR_BUCKETS,
+            "clip": {"dist_center_km": fp.DIST_CLIP, "dist_lake_km": fp.LAKE_CLIP},
+            "size": {"ref": fp.SIZE_REF, "knots": fp.SIZE_KNOTS, "studio_rooms": fp.STUDIO_ROOMS}}
+    X, names, _ = fp._design(df, ctx, with_m2, fp.ModelSpec())
+    Z, inputs = fp._boost_inputs(df, ctx, fp.ModelSpec())
+    for i in range(0, 200, 7):
+        row = df.iloc[i]
+        prop = {**_prop(row), "dist_lake_km": row["dist_lake_km"], "floor": None if pd.isna(row["floor"]) else row["floor"],
+                "attic": "attico" in row["title"].lower(),
+                **{c[2:]: bool(row[c]) for c in ("f_lake_view", "f_renovated", "f_garden", *fp.WORD_FLAGS)}}
+        x = regressors(card, "high" if with_m2 else "low", prop)
+        assert [x[n] for n in names] == pytest.approx(X[i].tolist())
+        if with_m2:
+            z = boost_inputs(card, prop)
+            assert [z[n] for n in inputs] == pytest.approx(Z[i].tolist(), nan_ok=True)
 
 
 def test_estimate_ranges_and_comparables(fitted):
@@ -73,9 +83,23 @@ def test_estimate_ranges_and_comparables(fitted):
     assert est["per_m2"] == pytest.approx(est["fair"] / row["living_space_m2"])
     # the listing's own fair price (out-of-fold, so not identical) is close to the estimate
     assert est["fair"] == pytest.approx(row["fair_price"], rel=0.15)
-    if est["method"] == "blend":
-        assert 3 <= len(est["comps"]) <= card["comps"]["k"]
-        assert [c["dist"] for c in est["comps"]] == sorted(c["dist"] for c in est["comps"])
+    # comparables are shown, but do not move the estimate
+    assert 3 <= len(est["comps"]) <= card["comps"]["k"]
+    assert [c["dist"] for c in est["comps"]] == sorted(c["dist"] for c in est["comps"])
+    assert min(c["adjusted"] for c in est["comps"]) <= est["comps_price"] <= max(c["adjusted"] for c in est["comps"])
+    alone = estimate(card, _prop(row), [])
+    assert alone["fair"] == est["fair"] and alone["comps"] == [] and alone["comps_price"] is None
+
+
+def test_comparables_prefer_exact_addresses(fitted):
+    df, info = fitted
+    card, prop = info["estimator"], _prop(df.iloc[50])
+    pool = [{**p, "loc_approx": i % 2 == 0} for i, p in enumerate(comps_pool(df))]
+    exact = {p["key"] for p in pool if not p["loc_approx"]}
+    assert {c["key"] for c in estimate(card, prop, pool)["comps"]} <= exact
+    # with too few exact ones the others are better than nothing
+    only_pins = [{**p, "loc_approx": True} for p in pool]
+    assert estimate(card, prop, only_pins)["comps"]
 
 
 def test_estimate_monotonic_in_size_and_fallbacks(fitted):
@@ -113,17 +137,18 @@ def test_parity_fixture_matches_python():
     from flatprice import geo
 
     fx = json.loads(FIXTURE.read_text())
-    for prop, expected in zip(fx["props"], fx["results"]):
-        got = estimate(fx["card"], prop, fx["pool"])
-        if expected is None:
-            assert got is None
-            continue
-        for k in ("class", "method"):
-            assert got[k] == expected[k]
-        for k in ("fair", "sigma", "sigma_pred"):
-            assert got[k] == pytest.approx(expected[k], rel=1e-12)
-        assert got["range80"] == pytest.approx(expected["range80"], rel=1e-12)
-        assert [c["key"] for c in got["comps"]] == [c["key"] for c in expected["comps"]]
+    assert "boost" in fx["models"]["buy"]["card"]["classes"]["high"]
+    assert "boost" not in fx["models"]["rent"]["card"]["classes"]["high"]
+    for model in fx["models"].values():
+        for prop, expected in zip(fx["props"], model["results"], strict=True):
+            got = estimate(model["card"], prop, model["pool"])
+            for k in ("class", "method"):
+                assert got[k] == expected[k]
+            for k in ("fair", "hedonic", "sigma", "sigma_pred"):
+                assert got[k] == pytest.approx(expected[k], rel=1e-12)
+            assert got["comps_price"] == (expected["comps_price"] and pytest.approx(expected["comps_price"], rel=1e-12))
+            assert got["range80"] == pytest.approx(expected["range80"], rel=1e-12)
+            assert [c["key"] for c in got["comps"]] == [c["key"] for c in expected["comps"]]
     for p in fx["places"].values():
         row = geo.assign_area(pd.DataFrame({"latitude": [p["lat"]], "longitude": [p["lon"]]})).iloc[0]
         assert (None if pd.isna(row["municipality_bfs"]) else int(row["municipality_bfs"])) == p["bfs"]

@@ -13,9 +13,9 @@ const RENT = {
   id: "rent",
   buy: false,
   dataFile: "data.json",
-  weightsKey: "flatprice.settings.v1",
-  defaultWeights: { value: 0.55, tax: 0.25, price_drop: 0.1, market_time: 0.1 },
-  components: ["value", "tax", "price_drop", "market_time"],
+  weightsKey: "flatprice.settings.v2",
+  defaultWeights: { value: 0.7, evidence: 0.3, tax: 0, price_drop: 0, market_time: 0 },
+  components: ["value", "evidence", "tax", "price_drop", "market_time"],
   priceStep: 50,
   m2Digits: 1, // CHF/m²/month
   markerSavingMax: 750, // CHF/mo saving at which a marker reaches its largest size
@@ -33,32 +33,32 @@ const RENT = {
     // listings page
     savingSort: "Biggest saving (CHF/mo)",
     lowestSort: "Lowest rent",
-    dealNote: "Deal = effective rent (rent + your tax Δ) vs model fair rent",
+    dealNote: "Deal = rent vs the fair rent we estimate; your tax is shown apart",
     taxNote:
-      "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Effective rent = rent + tax Δ; verdicts and savings use it.",
+      "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Effective rent = rent + tax Δ. Verdicts and savings compare the rent alone with the fair rent; tax counts in the score only if you raise the Tax weight.",
     count: "{k} of {n} listings",
     lowConfidence: "Low model confidence: few comparable flats or missing size, so the fair rent is a rough estimate",
     noEstimate: "no fair rent estimate",
     atFair: "/mo at fair rent",
-    likelyBelow: "Likely saving CHF {n}/mo below fair rent (CHF {y}/yr, incl. your tax Δ), shrunk for model uncertainty",
-    likelyAbove: "Likely CHF {n}/mo above fair rent (CHF {y}/yr, incl. your tax Δ), shrunk for model uncertainty",
-    raw: "Raw: CHF {n}/mo {dir} the fair rent point estimate",
-    modelRange: "Fair rent model range: CHF {lo}–{hi}",
+    likelyBelow:
+      "The rent is CHF {gap}/mo below the fair rent. {share}% of that is counted as likely saving (CHF {n}/mo, CHF {y}/yr): the rest is usually something the estimate cannot see.",
+    likelyAbove:
+      "The rent is CHF {gap}/mo above the fair rent. {share}% of that is counted as likely extra cost (CHF {n}/mo, CHF {y}/yr): the rest is usually something the estimate cannot see.",
     pctBelow: "{p}% below fair rent",
     pctAbove: "{p}% above fair rent",
-    dealTitle:
-      "Effective rent (rent + your tax Δ) vs model fair rent, shrunk towards 0 by the model's uncertainty. Negative = cheaper.",
-    chanceBelow: "{p} chance the rent is below the true fair rent, given the model's uncertainty",
+    dealTitle: "Asking rent vs the fair rent we estimate for a flat like this, without tax. Negative = cheaper.",
     savingColumn: "Saving / mo",
-    savingTitle:
-      "Likely saving vs fair rent, CHF per month (effective rent, shrunk for model uncertainty; positive = you pay less than fair)",
-    priceTitle: "Gross monthly rent; model fair rent ± its typical error below",
+    likelySave: "likely saving / mo",
+    likelyMore: "likely extra / mo",
+    savingOfGap: "/mo likely saving, of a CHF {gap} gap",
+    extraOfGap: "/mo likely extra, of a CHF {gap} gap",
+    priceTitle: "Gross monthly rent; the fair rent we estimate below",
     placeTitle:
       "Municipality / quarter; title; then rooms, m², CHF/m², your tax Δ, days listed (and rent change), portals. More sorts in the Sort menu",
-    bestSaving: "Largest monthly saving vs fair rent among non-suspicious listings with a confident estimate",
-    legend: "Deal vs fair rent, shrunk for model uncertainty · bigger dot = bigger saving",
-    change: "Rent change",
+    fewChecks: "Great deals with at most {n} open question: the first ones to look at. Regular flats only",
+    legend: "Verdict: the rent against what flats like it usually ask · bigger dot = bigger saving",
     history: "Rent history",
+    change: "Rent change",
     historyLabel: "Rent history, {n} prices; arrow keys step through them",
     // market overview
     seeAll: "See the listings",
@@ -72,9 +72,9 @@ const BUY = {
   id: "buy",
   buy: true,
   dataFile: "data_buy.json",
-  weightsKey: "flatprice.settings.buy.v1",
-  defaultWeights: { value: 0.45, yield: 0.2, tax: 0.15, price_drop: 0.1, market_time: 0.1 },
-  components: ["value", "tax", "price_drop", "market_time", "yield"],
+  weightsKey: "flatprice.settings.buy.v2",
+  defaultWeights: { value: 0.7, evidence: 0.3, tax: 0, price_drop: 0, market_time: 0, yield: 0 },
+  components: ["value", "evidence", "tax", "price_drop", "market_time", "yield"],
   priceStep: 10000,
   m2Digits: 0,
   markerSavingMax: 150000,
@@ -90,30 +90,32 @@ const BUY = {
     priceColumn: "Price",
     savingSort: "Biggest saving (CHF)",
     lowestSort: "Lowest price",
-    dealNote: "Deal = price vs model fair price · yield = estimated rent × 12 / price",
+    dealNote: "Deal = price vs the fair price we estimate · yield = estimated rent × 12 / price",
     taxNote:
-      "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. It counts through the Tax weight; verdicts compare the price with the fair price only. Owner-specific taxes (imputed rent, mortgage interest, property tax) are not modelled.",
+      "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Verdicts and savings compare the price alone with the fair price; tax counts in the score only if you raise the Tax weight. Owner-specific taxes (imputed rent, mortgage interest, property tax) are not modelled.",
     count: "{k} of {n} flats for sale",
     lowConfidence: "Low model confidence: few comparable flats or missing size, so the fair price is a rough estimate",
     noEstimate: "no fair price estimate",
     atFair: "at fair price",
-    likelyBelow: "Likely saving CHF {n} below the fair price, shrunk for model uncertainty",
-    likelyAbove: "Likely CHF {n} above the fair price, shrunk for model uncertainty",
-    raw: "Raw: CHF {n} {dir} the fair price point estimate",
-    modelRange: "Fair price model range: CHF {lo}–{hi}",
+    likelyBelow:
+      "The price is CHF {gap} below the fair price. {share}% of that is counted as likely saving (CHF {n}): the rest is usually something the estimate cannot see.",
+    likelyAbove:
+      "The price is CHF {gap} above the fair price. {share}% of that is counted as likely extra cost (CHF {n}): the rest is usually something the estimate cannot see.",
     pctBelow: "{p}% below fair price",
     pctAbove: "{p}% above fair price",
-    dealTitle: "Price vs model fair price, shrunk towards 0 by the model's uncertainty. Negative = cheaper.",
-    chanceBelow: "{p} chance the price is below the true fair price, given the model's uncertainty",
+    dealTitle: "Asking price vs the fair price we estimate for a flat like this. Negative = cheaper.",
     savingColumn: "Saving",
-    savingTitle: "Likely saving vs fair price, CHF (shrunk for model uncertainty; positive = you pay less than fair)",
-    priceTitle: "Asking price; model fair price ± its typical error below",
+    likelySave: "likely saving",
+    likelyMore: "likely extra",
+    savingOfGap: "likely saving, of a CHF {gap} gap",
+    extraOfGap: "likely extra, of a CHF {gap} gap",
+    priceTitle: "Asking price; the fair price we estimate below",
     placeTitle:
       "Municipality / quarter; title; then rooms, m², CHF/m², your tax Δ, days listed (and price change), portals. More sorts in the Sort menu",
-    bestSaving: "Largest saving vs fair price among non-suspicious listings with a confident estimate",
-    legend: "Deal vs fair price, shrunk for model uncertainty · bigger dot = bigger saving",
-    change: "Price change",
+    fewChecks: "Great deals with at most {n} open question: the first ones to look at. Regular flats only",
+    legend: "Verdict: the price against what flats like it usually ask · bigger dot = bigger saving",
     history: "Price history",
+    change: "Price change",
     historyLabel: "Price history, {n} prices; arrow keys step through them",
     seeAll: "See the flats for sale",
     median: "Median price",
@@ -128,3 +130,6 @@ export const offerFromSearch = (search) => (new URLSearchParams(search).get("mod
 
 /** Page URL of an offer type (keeps only what follows "#"). */
 export const offerHref = (id, hash = "") => `./${id === "buy" ? "?mode=buy" : ""}${hash ? "#" + hash : ""}`;
+
+/** Page of one flat (flatprice/site/flat_pages.py writes it), relative to the site root. */
+export const flatHref = (id, key) => `flat/${id}/${encodeURIComponent(String(key).replace(/[^A-Za-z0-9_-]+/g, "-"))}.html`;

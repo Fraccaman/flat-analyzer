@@ -2,7 +2,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from flatprice.geo import assign_area, assign_municipality, haversine_km, load_municipalities_geojson
+from flatprice.geo import (approximate_points, assign_area, assign_municipality, haversine_km,
+                           load_municipalities_geojson, place_conflict, street_name)
 
 
 def test_haversine():
@@ -109,3 +110,61 @@ def test_assign_municipality_former_comune():
 
     df = pd.DataFrame({"latitude": [None], "longitude": [None], "locality": ["Maroggia"]})
     assert geo.assign_municipality(df)["municipality"].tolist() == ["Val Mara"]
+
+
+# --------------------------------------------------------------------------- approximate points
+
+
+@pytest.mark.parametrize("address, name", [
+    ("Via Clemente Maraini 12", "clemente maraini"), ("Franco Zorzi 17", "franco zorzi"),
+    ("Loreto", ""), ("Lugano 6900", ""), ("Auf Anfrage", ""), ("Via su richiesta", ""), ("Via 1", ""), (None, ""),
+    (float("nan"), ""),
+])
+def test_street_name(address, name):
+    assert street_name(address) == name
+
+
+def _points(streets, lat=46.0, lon=8.95):
+    return pd.DataFrame({"street": streets, "latitude": lat, "longitude": lon})
+
+
+def test_approximate_points():
+    assert approximate_points(_points(["Via Maraini 1", None])).tolist() == [False, True]
+    # one building with many flats is a real address ...
+    assert not approximate_points(_points(["Via Maraini 1", "Via C. Maraini 1"] * 4)).any()
+    # ... unless the ads there name no street, or four different ones
+    assert approximate_points(_points(["Via Maraini 1"] * 3 + [None, ""])).all()
+    assert approximate_points(_points(["Via Maraini 1", "Via Besso 2", "Via Zurigo 3", "Via Pico 4"])).all()
+    assert not approximate_points(_points(["Via Maraini 1", "Via Besso 2", "Via Zurigo 3"])).any()
+    assert not approximate_points(pd.DataFrame({"latitude": [46.0]})).any()  # nothing known
+
+
+def test_locality_beats_an_approximate_point():
+    df = _df([(46.0050, 8.9520, "Paradiso")] * 2 + [(45.9885, 8.9475, "Lugano"), (45.9885, 8.9475, "Nowhere")])
+    df["loc_approx"] = [True, False, True, True]
+    # an exact point wins; "Lugano" is also the region, so it moves nothing
+    assert assign_municipality(df)["municipality"].tolist() == ["Paradiso", "Lugano", "Paradiso", "Paradiso"]
+
+
+@pytest.mark.parametrize("title, street, conflict", [
+    ("Appartamento a Massagno", None, "Massagno"),
+    ("Appartamento luminoso", "Massagno", "Massagno"),
+    ("Subentro Paradiso", None, "Paradiso"),
+    ("Appartamento", "Via Gaggini da Bissone 3", None),    # a street in Lugano
+    ("Appartamento", "Via Massagno 12", None),
+    ("Vicino a Massagno", None, None),
+    ("3.5 locali, vista su Paradiso", None, None),
+    ("Un angolo di paradiso", None, None),
+    ("Tra Massagno e Paradiso", None, None),
+    ("Lugano-Massagno", None, "Massagno"),
+    ("Appartamento a Lugano", None, None),
+    (None, float("nan"), None),
+])
+def test_place_conflict(title, street, conflict):
+    df = pd.DataFrame({"title": [title], "street": [street], "municipality_bfs": [5192]})
+    assert place_conflict(df).tolist() == [conflict]
+
+
+def test_place_conflict_needs_an_assigned_municipality():
+    df = pd.DataFrame({"title": ["Casa a Massagno"], "street": [None], "municipality_bfs": pd.array([pd.NA], "Int64")})
+    assert place_conflict(df).tolist() == [None]

@@ -1,7 +1,8 @@
 """Build the static GitHub Pages site: dist/{index.html, *.js, style.css, data.json, ...}.
 
 One data file per offer type: data.json (rentals) and data_buy.json (flats for
-sale). The web app shows one at a time (index.html?mode=buy for sales).
+sale). The web app shows one at a time (index.html?mode=buy for sales). Every flat also gets a page of its
+own to share, flat/<offer type>/<key>.html (see flat_pages.py).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from flatprice.offers import profile
+from flatprice.site.flat_pages import TEMPLATE, write_flat_pages
 from flatprice.tax.engine import BreakevenAssumptions
 
 log = logging.getLogger(__name__)
@@ -30,27 +32,36 @@ GEOJSON_SRC = REPO_ROOT / "data" / "geo" / "ti_municipalities.geojson"
 LISTING_COLUMNS = [
     "key", "portal", "url", "title", "street", "locality", "latitude", "longitude",
     "price", "price_net", "rooms", "living_space_m2", "chf_per_m2", "floor", "year_built",
-    "is_furnished", "has_balcony", "has_parking", "has_elevator", "municipality_bfs",
+    "is_furnished", "has_balcony", "has_parking", "has_elevator", "pets_allowed", "municipality_bfs",
     "municipality", "area", "fair_price", "deal_pct", "model_confidence", "suspicious",
     "first_seen", "last_seen", "days_on_market", "price_drop_pct",
     # price history (see Store.load_frame): signed change since first seen + change points
     "first_price", "price_change_pct", "price_history", "tax_annual",
-    "tax_delta_month", "effective_price", "effective_deal_pct", "comp_value", "comp_tax",
+    "tax_delta_month", "effective_price", "effective_deal_pct", "comp_value", "comp_evidence", "comp_tax",
     "comp_price_drop", "comp_market_time", "comp_yield", "score", "image_url",
     # flats for sale: estimated rent from the rent model and gross yield (see pipeline.py)
     "est_rent_month", "est_rent_sigma_log", "est_rent_confidence", "gross_yield_pct",
-    # fair-rent uncertainty and shrinkage (see flatprice/analysis/score.py)
-    "listing_kind", "fair_method", "fair_sigma_log", "shrink_k", "n_comps", "comps", "deal_pct_adj",
-    "deal_pct_adj_eff", "deal_z", "p_below_fair", "saving", "saving_adj", "verdict",
+    # uncertainty, verdict and savings (see flatprice/analysis/score.py)
+    "listing_kind", "scorable", "fair_method", "fair_sigma_log", "price_sigma_log", "shrink_k", "n_comps",
+    "deal_pct_adj", "deal_pct_adj_eff", "deal_z", "cheaper_than", "price_lo", "price_hi", "saving", "saving_adj",
+    "verdict",
+    # why to trust it or not (see flatprice/analysis/explain.py) and the figures behind it
+    "checks", "pros", "n_checks", "price_basis", "loc_approx", "place_conflict", "rooms_conflict", "n_relists",
+    "hedonic_price", "comps_price", "comps_spread", "comps_detail", "fair_price_no_size", "fair_price_plain_words",
+    "building_n", "building_dev_log",
     # cross-portal duplicates (see flatprice/dedup.py)
     "sources", "n_sources",
     # data quality (see flatprice/quality.py)
     "data_suspect", "data_flag", "data_corrected", "n_flagged_obs",
 ]
-INT_COLUMNS = {"floor", "year_built", "municipality_bfs", "days_on_market", "n_comps", "n_sources", "n_flagged_obs"}
-PRECISE_COLUMNS = {"fair_sigma_log": 6, "shrink_k": 6, "deal_z": 4, "p_below_fair": 4,
-                   "est_rent_sigma_log": 6, "gross_yield_pct": 4}
-BOOL_COLUMNS = {"is_furnished", "has_balcony", "has_parking", "has_elevator", "suspicious", "data_suspect"}
+INT_COLUMNS = {"floor", "year_built", "municipality_bfs", "days_on_market", "n_comps", "n_sources", "n_flagged_obs",
+               "n_checks", "n_relists", "building_n", "price_lo", "price_hi", "hedonic_price", "comps_price",
+               "fair_price_no_size", "fair_price_plain_words"}
+# shrink_k: the browser recomputes CHF savings of sales from it, hence the extra digits
+PRECISE_COLUMNS = {"fair_sigma_log": 6, "price_sigma_log": 9, "shrink_k": 9, "deal_z": 4, "cheaper_than": 1,
+                   "comps_spread": 4, "building_dev_log": 4, "est_rent_sigma_log": 6, "gross_yield_pct": 4}
+BOOL_COLUMNS = {"is_furnished", "has_balcony", "has_parking", "has_elevator", "pets_allowed", "suspicious", "data_suspect",
+                "scorable", "loc_approx", "rooms_conflict"}
 COORD_COLUMNS = {"latitude", "longitude"}
 DEFAULT_TAX_PROFILE = {
     "canton": "TI", "filing": "single", "taxable_income": 120000,
@@ -153,7 +164,8 @@ def _defaults(config: Any, offer_type: str = "rent") -> dict:
             tp.update(prof.model_dump() if hasattr(prof, "model_dump") else dict(prof))
         scoring = getattr(config, "scoring_buy" if offer.is_buy else "scoring", None)
         if scoring is not None and getattr(scoring, "weights", None):
-            w.update(scoring.weights)
+            # a component the config leaves out has no weight in the shipped scores either
+            w = {**dict.fromkeys(w, 0.0), **scoring.weights}
     return {"tax_profile": tp, "weights": w, "breakeven": be}
 
 
@@ -214,12 +226,13 @@ def build_site(
 
     if WEB_DIR.is_dir():
         for src in WEB_DIR.iterdir():
-            if src.name.startswith("."):
+            if src.name.startswith(".") or src.name == TEMPLATE:
                 continue
             if src.is_dir():
                 shutil.copytree(src, dist / src.name, dirs_exist_ok=True)
             else:
                 shutil.copy2(src, dist / src.name)
+        write_flat_pages(payload, dist, WEB_DIR / TEMPLATE)
     else:
         log.warning("web/ directory not found at %s", WEB_DIR)
 

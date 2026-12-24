@@ -4,8 +4,8 @@
 
 import { VERDICTS, median, isRegular } from "./deal.js";
 import { distCenterKm, distLakeKm } from "./estimate.js";
+import { isNum } from "./format.js";
 
-const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
 export const MIN_AREA_N = 5; // listings per offer type before a quarter gets a rent-vs-buy row
 export const MIN_BAND_N = 5; // listings before a size / distance bar is drawn
@@ -180,8 +180,12 @@ export function areaPrices(s) {
 
 /* ---------- what the model pays for ---------- */
 
-// Each premium is a difference of regressors of the hedonic model ("high" class:
+// Each premium is a difference of regressors of the linear model ("high" class:
 // flats with a known size), so exp(beta · dx) - 1 is the % on the price, all else equal.
+// Lake view and lake distance count more in a large flat ("log_m2:…" regressors), so
+// every premium is stated for a flat of PREMIUM_M2. For sales the estimate also averages
+// in boosted trees, which have no such per-feature effect: these are the linear half's.
+export const PREMIUM_M2 = 80;
 export const PREMIUMS = [
   { id: "lake_view", label: "Lake view", dx: { lake_view: 1 } },
   { id: "lakefront", label: "On the lake vs 1 km inland", dx: { log1p_dist_lake_km: -Math.log1p(1) } },
@@ -195,15 +199,16 @@ export const PREMIUMS = [
   { id: "furnished", label: "Furnished", dx: { furnished: 1 } },
 ];
 
-/** PREMIUMS id -> % on the price under one estimator card (null when the card lacks a regressor). */
+/** PREMIUMS id -> % on the price of a PREMIUM_M2 flat under one estimator card (null when the card lacks a regressor). */
 export function premiums(card) {
   const cls = card?.classes?.high;
   if (!cls?.names || !cls?.beta) return null;
   const beta = Object.fromEntries(cls.names.map((n, i) => [n, cls.beta[i]]));
+  const size = card.size ? Math.log(PREMIUM_M2 / card.size.ref) : 0; // log_m2 of such a flat
   const pct = (dx) => {
     const terms = Object.entries(dx);
     if (!terms.every(([n]) => isNum(beta[n]))) return null;
-    return (Math.exp(terms.reduce((sum, [n, d]) => sum + beta[n] * d, 0)) - 1) * 100;
+    return (Math.exp(terms.reduce((sum, [n, d]) => sum + (beta[n] + size * (beta[`log_m2:${n}`] ?? 0)) * d, 0)) - 1) * 100;
   };
   return Object.fromEntries(PREMIUMS.map((p) => [p.id, pct(p.dx)]));
 }

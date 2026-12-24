@@ -117,7 +117,16 @@ def load_frame(rng) -> pd.DataFrame:
     df["last_seen"] = now
     df["price_drop_pct"] = np.where(rng.random(n) < 0.12, rng.uniform(2, 12, n).round(1), 0.0)
     df["model_confidence"] = "high"
-    df["fair_sigma_log"] = 0.15  # nominal fair-rent uncertainty for the demo
+    # nominal uncertainties: the fair rent's own error, and the spread of rents around it
+    df["fair_sigma_log"] = 0.15
+    df["price_sigma_log"] = 0.21
+    # a few open questions, so that the checks and pros show (flatprice.analysis.explain)
+    df["price_basis"] = rng.choice(["split", "unknown"], n, p=[0.7, 0.3])
+    df["loc_approx"] = rng.random(n) < 0.15
+    df["hedonic_price"] = (df["fair_price"] * rng.normal(1, 0.08, n)).round()
+    df["comps_price"] = (df["fair_price"] * rng.normal(1, 0.08, n)).round()
+    df["comps_spread"] = rng.uniform(0.05, 0.35, n)
+    df["listing_kind"] = rng.choice(["regular", "takeover", "room"], n, p=[0.88, 0.09, 0.03])
     return df
 
 
@@ -149,14 +158,15 @@ def main() -> None:
     df["tax_annual"] = np.nan
 
     from flatprice.analysis.score import score
-    df, _ = score(df, config.scoring.weights)
+    df, scoring = score(df, config.scoring.weights)
 
     stats_df = df[~df["suspicious"]].groupby("municipality").agg(
         listings=("key", "size"), median_rent=("price", "median"),
         median_chf_m2=("chf_per_m2", "median"), median_deal_pct=("deal_pct", "median"),
         tax_delta_month=("tax_delta_month", "median"),
     ).reset_index().sort_values("listings", ascending=False).round(1)
-    info = {"stats": {"municipalities": stats_df.to_dict(orient="records")}, "model": {"source": "old CSV demo"}}
+    info = {"stats": {"municipalities": stats_df.to_dict(orient="records")}, "model": {"source": "old CSV demo"},
+            "scoring": scoring}
 
     dist = build_site(df, info, config, args.out, tax_tables=tables)
     print(f"demo site: {dist}  ({len(df)} listings)")

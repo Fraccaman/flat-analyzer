@@ -32,8 +32,8 @@ class OfferProfile:
     # A deal below fair_price.SCAM_DEAL_PCT is "too good to be true" only under this price.
     scam_max_price: float
     # Rentals add the monthly tax delta to the rent (effective rent); a monthly
-    # delta cannot be added to a sale price, which then only counts through
-    # the tax component (flatprice.analysis.score).
+    # delta cannot be added to a sale price, where it only counts through the
+    # tax component if that has a weight (flatprice.analysis.score).
     tax_in_price: bool
     # Site data file (flatprice.site.build) and default score weights (config.yaml overrides).
     data_file: str
@@ -55,7 +55,7 @@ RENT = OfferProfile(
     scam_max_price=1_200.0,
     tax_in_price=True,
     data_file="data.json",
-    default_weights={"value": 0.55, "tax": 0.25, "price_drop": 0.10, "market_time": 0.10},
+    default_weights={"value": 0.70, "evidence": 0.30, "tax": 0.0, "price_drop": 0.0, "market_time": 0.0},
     room_rate_min=100.0,
 )
 
@@ -68,7 +68,8 @@ BUY = OfferProfile(
     tax_in_price=False,
     data_file="data_buy.json",
     # yield: gross yield (estimated rent from the rent model x 12 / price)
-    default_weights={"value": 0.45, "yield": 0.20, "tax": 0.15, "price_drop": 0.10, "market_time": 0.10},
+    default_weights={"value": 0.70, "evidence": 0.30, "tax": 0.0, "price_drop": 0.0, "market_time": 0.0,
+                     "yield": 0.0},
     room_rate_min=15_000.0,
 )
 

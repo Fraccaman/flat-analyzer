@@ -1,6 +1,13 @@
 """Geography helpers: municipality assignment (point-in-polygon), Lugano
 quarters, distances to Lugano centre and to the nearest lake.
 
+Many ads have no address: the portal then puts them on a town or postcode
+centre. `approximate_points` finds those fallback pins. They keep their
+coordinates (moving or dropping them did not lower the model's error, Dec 2026),
+but an approximate point does not outrank the ad's own words: it takes the
+municipality its ``locality`` names (`assign_municipality`), and
+`place_conflict` reports a town the title or street names instead.
+
 Data: ``data/geo/ti_municipalities.geojson`` (built by ``scripts/fetch_geo.py``),
 features with properties ``{"bfs": int, "name": str}`` and a foreign member
 ``"lakes"`` with Lago di Lugano / Lago Maggiore polygons.
@@ -10,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
@@ -223,6 +231,123 @@ def mentioned_municipalities(text: str, path: str | Path = DEFAULT_GEOJSON,
     return out
 
 
+# --------------------------------------------------------------------------- approximate points
+
+STREET_WORDS = {"via", "viale", "vicolo", "strada", "stradone", "stradon", "str", "piazza", "piazzale", "piazzetta",
+                "corso", "contrada", "salita", "riva", "lungolago", "gradinata", "sentiero"}
+_STREET_PREPOSITIONS = {"a", "ai", "al", "alla", "alle", "allo", "d", "da", "dai", "dal", "de", "dei", "del",
+                        "della", "delle", "di", "in", "la", "san", "santa", "sant", "sotto"}
+_ON_REQUEST_RE = re.compile(r"\b(?:richiesta|anfrage|request|demande|some street|some locality)\b")
+# A point is a fallback pin when it holds PIN_MIN_ADS ads of which PIN_NO_STREET name no
+# street, or ads in PIN_STREETS different streets.
+PIN_MIN_ADS = 5
+PIN_NO_STREET = 0.30
+PIN_STREETS = 4
+
+
+def street_name(address, path: str | Path = DEFAULT_GEOJSON) -> str:
+    """Normalised name of the street in an address, without the house number, or "" if it
+    names none: a quarter ("Loreto"), "Auf Anfrage" and "Via 1" are not streets."""
+    if address is None or (isinstance(address, float) and math.isnan(address)):
+        return ""
+    text = _norm(address)
+    if not text or _ON_REQUEST_RE.search(text):
+        return ""
+    words = text.split()
+    at = next((i for i, w in enumerate(words) if w in STREET_WORDS), None)
+    numbered = next((i for i, w in enumerate(words) if w[0].isdigit()), None)
+    if at is not None:
+        name = words[at + 1:numbered if numbered is not None and numbered > at else None]
+    elif numbered:  # "Franco Zorzi 17"
+        name = words[:numbered]
+        if " ".join(name) in _place_names(str(path))[0] or name[-1] in ("lugano", "zona"):
+            return ""
+    else:
+        return ""
+    return " ".join(name) if any(len(w) >= 3 for w in name) else ""
+
+
+def approximate_points(df: pd.DataFrame, path: str | Path = DEFAULT_GEOJSON) -> pd.Series:
+    """True where the row's point is a portal's fallback pin (town or postcode centre), not the
+    flat's address: the ad names no street, or its point (4 decimals) is shared as described at
+    PIN_MIN_ADS, whatever address the ad itself gives.
+
+    Judge it on every row there is, delisted ones included: pins then do not come and go
+    with the day's listings. Without a ``street`` column nothing is known (all False)."""
+    if "street" not in df.columns or df.empty:
+        return pd.Series(False, index=df.index)
+    names = df["street"].map(lambda v: street_name(v, path))
+    none = names == ""
+    lat, lon = (pd.to_numeric(df.get(c, pd.Series(np.nan, index=df.index)), errors="coerce")
+                for c in ("latitude", "longitude"))
+    point = lat.round(4).astype(str) + "," + lon.round(4).astype(str)
+    # "Via C. Maraini" and "Via Clemente Maraini" are one street: compare the last word
+    streets = names.map(lambda v: v.split()[-1] if v else None).groupby(point).nunique()
+    pin = ((none.groupby(point).size() >= PIN_MIN_ADS) & (none.groupby(point).mean() >= PIN_NO_STREET)) \
+        | (streets >= PIN_STREETS)
+    return (none | point.map(pin)).astype(bool)
+
+
+# A place after one of these is only near the flat ("vicino a Massagno", "10 min. da Agno").
+_NEARBY_WORDS = {"vicino", "vicina", "vicinanze", "pressi", "minuti", "min", "minutes", "passi", "confine", "verso",
+                 "direzione", "near", "nahe", "close", "stazione", "ospedale", "clinica", "tra", "fra"}
+_VIEW_WORDS = {"su", "sul", "sulla", "auf", "over"}  # "vista su Paradiso"
+_NOT_THE_TOWN_AFTER = {"di", "un", "il", "tuo", "mio", "vero", "piccolo", "nostro", "vostro", "ein"}  # "un angolo di paradiso"
+
+
+def _named_places(text, path: str) -> set[int]:
+    """BFS numbers of the municipalities a title or address places the flat in: the names it
+    contains except those in street names ("Via Gaggini da Bissone"), those only nearby, and
+    "Lugano", which ads use for the whole region ("Lugano-Agno")."""
+    names, longest = _place_names(path)
+    words = _norm(text or "").split()
+    out: set[int] = set()
+
+    def match(i: int) -> int:
+        return next((n for n in range(min(longest, len(words) - i), 0, -1) if " ".join(words[i:i + n]) in names), 0)
+
+    i = 0
+    while i < len(words):
+        if words[i] in STREET_WORDS and i + 1 < len(words):  # skip the street's name
+            i += 1
+            while i < len(words) and words[i] in _STREET_PREPOSITIONS:
+                i += 1
+            i += max(match(i), 1) if i < len(words) else 0
+            while i + 1 < len(words) and words[i] in _STREET_PREPOSITIONS - {"a", "in"}:
+                i += 1 + max(match(i + 1), 1)
+            continue
+        n = match(i)
+        if not n:
+            i += 1
+            continue
+        name = " ".join(words[i:i + n])
+        before = words[max(0, i - 3):i]
+        near = bool(_NEARBY_WORDS & set(before)) or (before and before[-1] in _VIEW_WORDS)
+        # of the names that are also words only Paradiso is common enough to be worth reading
+        vague = name in AMBIGUOUS_PLACE_WORDS and (
+            name != "paradiso" or bool(before and before[-1] in _NOT_THE_TOWN_AFTER))
+        if name != "lugano" and not near and not vague:
+            out.add(names[name])
+        i += n
+    return out
+
+
+def place_conflict(df: pd.DataFrame, path: str | Path = DEFAULT_GEOJSON) -> pd.Series:
+    """Name of the one municipality the ad's title or street names while the row is assigned
+    to another one (``municipality_bfs``), else None. Several places, or the row's own among
+    them, are no conflict."""
+    name_of = _index(str(path))[5]
+    none = pd.Series(None, index=df.index, dtype=object)
+    titles, streets = (df[c] if c in df.columns else none for c in ("title", "street"))
+    out = []
+    for title, street, bfs in zip(titles, streets, df["municipality_bfs"]):
+        texts = [v for v in (title, street) if isinstance(v, str)]
+        named = set().union(*(_named_places(v, str(path)) for v in texts))
+        conflict = len(named) == 1 and not pd.isna(bfs) and int(bfs) not in named
+        out.append(name_of.get(next(iter(named))) if conflict else None)
+    return pd.Series(out, index=df.index, dtype=object)
+
+
 def municipality_shape(name: str, path: str | Path = DEFAULT_GEOJSON):
     """(bfs, name, shapely geometry) of the municipality called `name`.
 
@@ -246,7 +371,9 @@ def assign_municipality(df: pd.DataFrame, path: str | Path = DEFAULT_GEOJSON) ->
     Point-in-polygon on ``latitude``/``longitude``; rows with missing coords or
     outside every polygon fall back to matching ``locality`` against
     municipality names (case/accent-insensitive, plus a few known aliases of
-    former comuni / quarters).
+    former comuni / quarters). So do rows whose point is only approximate
+    (``loc_approx``, see `approximate_points`) when their locality names another
+    municipality; a plain "Lugano" does not count, it is also the region's name.
     """
     tree, geoms, bfs, names, by_name, name_of, _ = _index(str(path))
     out = df.copy()
@@ -271,9 +398,11 @@ def assign_municipality(df: pd.DataFrame, path: str | Path = DEFAULT_GEOJSON) ->
     if "locality" in out.columns:
         loc = out["locality"].to_numpy(dtype=object)
         aliases = place_aliases(str(path))
-        for i in np.flatnonzero(res < 0):
+        approx = out["loc_approx"].fillna(False).to_numpy(dtype=bool) if "loc_approx" in out.columns \
+            else np.zeros(n, dtype=bool)
+        for i in np.flatnonzero((res < 0) | approx):
             b = _locality_bfs(loc[i], by_name, aliases)
-            if b is not None:
+            if b is not None and (res[i] < 0 or _norm(loc[i]) != "lugano"):
                 res[i] = b
 
     out["municipality_bfs"] = pd.array([int(b) if b >= 0 else pd.NA for b in res], dtype="Int64")

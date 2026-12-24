@@ -52,7 +52,7 @@ def cmd_scrape(cfg: Config, args) -> int:
 def cmd_quality(cfg: Config, args) -> int:
     """Recompute the data-quality flags and print a report."""
     from flatprice import quality
-    from flatprice.analysis.clean import _to_bool
+    from flatprice.dedup import to_bool
     from flatprice.dedup import dedupe
     from flatprice.store import Store
 
@@ -64,7 +64,7 @@ def cmd_quality(cfg: Config, args) -> int:
         store.close()
     counts = None
     if not frame.empty:
-        active = frame[frame["active"].map(_to_bool)] if not args.all else frame
+        active = frame[frame["active"].map(to_bool)] if not args.all else frame
         counts = quality.frame_counts(dedupe(active))
     print(quality.format_report(report, counts, cfg.quality))
     if args.show:
@@ -108,15 +108,25 @@ def _analyze(cfg: Config, include_inactive: bool = False, offer_type: str = "ren
     return analyze(frame, cfg, active_only=not include_inactive, offer_type=offer_type)
 
 
+def _top_table(df, n: int):
+    """The best-scored listings as `flatprice analyze` prints them."""
+    top = df.sort_values("score", ascending=False, na_position="last", kind="mergesort").head(n)
+    whole = lambda c: top[c].map(lambda v: "-" if v != v else f"{v:.0f}")  # noqa: E731 (NaN != NaN)
+    out = top.assign(
+        z=top["deal_z"].round(2), cheaper_than=whole("cheaper_than") + "%",
+        price_range=whole("price_lo") + "-" + whole("price_hi"),
+        checks=top["checks"].map(lambda c: ",".join(c) or "-"),
+        **{c: top[c].round(1) for c in ("deal_pct", "tax_delta_month", "gross_yield_pct") if c in top},
+    )
+    cols = ["score", "verdict", "z", "cheaper_than", "price", "fair_price", "price_range", "deal_pct", "rooms",
+            "living_space_m2", "est_rent_month", "gross_yield_pct", "tax_delta_month", "listing_kind",
+            "municipality", "checks", "url"]
+    return out[[c for c in cols if c in out]]
+
+
 def cmd_analyze(cfg: Config, args) -> int:
     df, info = _analyze(cfg, args.all, "buy" if args.buy else "rent")
-    cols = [c for c in ["score", "verdict", "price", "fair_price", "rooms", "living_space_m2", "deal_pct",
-                        "deal_pct_adj_eff", "p_below_fair", "est_rent_month", "gross_yield_pct",
-                        "model_confidence", "listing_kind",
-                        "tax_delta_month", "municipality", "url"] if c in df]
-    top = df.sort_values("score", ascending=False, na_position="last").head(args.top)
-    with __import__("pandas").option_context("display.width", 200, "display.max_colwidth", 60):
-        print(top[cols].to_string(index=False))
+    print(_top_table(df, args.top).to_string(index=False))
     if args.csv:
         df.to_csv(args.csv, index=False)
         _log(f"wrote {args.csv}")
@@ -132,6 +142,7 @@ def cmd_build(cfg: Config, args) -> int:
     from flatprice.analysis.database import database_stats
     from flatprice.offers import OFFER_TYPES, profile
     from flatprice.site.build import build_site
+    from flatprice.site.flat_pages import clear_flat_pages
 
     frame, runs = _load(cfg, with_runs=True)
     db = database_stats(frame, runs)
@@ -147,6 +158,7 @@ def cmd_build(cfg: Config, args) -> int:
     for offer in OFFER_TYPES:
         if offer not in results:
             (Path(cfg.dist_dir) / profile(offer).data_file).unlink(missing_ok=True)
+            clear_flat_pages(cfg.dist_dir, offer)
     for offer, (df, info) in results.items():
         # Figures about the database itself (overview page): this offer type's, plus the runs.
         database = {**db.get(offer, {}), "runs": db["runs"]}

@@ -9,10 +9,6 @@ export default {
   "auto": "auto",
   "light": "chiaro",
   "dark": "scuro",
-  "Largest monthly saving vs fair rent among non-suspicious listings with a confident estimate":
-    "Massimo risparmio mensile rispetto all'affitto equo tra gli annunci non sospetti con una stima affidabile",
-  "Largest saving vs fair price among non-suspicious listings with a confident estimate":
-    "Massimo risparmio rispetto al prezzo equo tra gli annunci non sospetti con una stima affidabile",
   "/mo": "/mese",
   "Price": "Prezzo",
   "listings": "annunci",
@@ -22,14 +18,6 @@ export default {
   "Biggest saving (CHF)": "Risparmio maggiore (CHF)",
   "Lowest rent": "Affitto più basso",
   "Lowest price": "Prezzo più basso",
-  "Deal = effective rent (rent + your tax Δ) vs model fair rent":
-    "Affare = affitto effettivo (affitto + tuo Δ imposte) rispetto all'affitto equo del modello",
-  "Deal = price vs model fair price · yield = estimated rent × 12 / price":
-    "Affare = prezzo rispetto al prezzo equo del modello · rendimento = affitto stimato × 12 / prezzo",
-  "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Effective rent = rent + tax Δ; verdicts and savings use it.":
-    "Δ imposte = le tue imposte annue su reddito e sostanza in quel comune meno quelle nel comune di riferimento, al mese. Affitto effettivo = affitto + Δ imposte; giudizi e risparmi lo usano.",
-  "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. It counts through the Tax weight; verdicts compare the price with the fair price only. Owner-specific taxes (imputed rent, mortgage interest, property tax) are not modelled.":
-    "Δ imposte = le tue imposte annue su reddito e sostanza in quel comune meno quelle nel comune di riferimento, al mese. Conta tramite il peso Imposte; i giudizi confrontano solo il prezzo con il prezzo equo. Le imposte dei proprietari (valore locativo, interessi ipotecari, imposta immobiliare) non sono considerate.",
   "verdict|Great deal": "Ottimo affare",
   "verdict|Good deal": "Buon affare",
   "verdict|Fair price": "Prezzo in linea",
@@ -39,48 +27,17 @@ export default {
   "verdict|Good": "Buono",
   "verdict|Fair": "In linea",
   "verdict|Over": "Troppo caro",
-  "Deal vs fair rent, shrunk for model uncertainty · bigger dot = bigger saving":
-    "Affare rispetto all'affitto equo, corretto per l'incertezza del modello · punto più grande = risparmio maggiore",
-  "Deal vs fair price, shrunk for model uncertainty · bigger dot = bigger saving":
-    "Affare rispetto al prezzo equo, corretto per l'incertezza del modello · punto più grande = risparmio maggiore",
   "Takeover": "Subentro",
-  "Lease takeover (subentro): the current tenant looks for a successor. Not used to train the model.":
-    "Subentro nel contratto: l'inquilino attuale cerca chi gli subentri. Non usato per addestrare il modello.",
   "Short-term": "Breve durata",
-  "Temporary / short-stay rental, usually priced differently. Not used to train the model.":
-    "Affitto temporaneo o di breve durata, di solito con prezzi diversi. Non usato per addestrare il modello.",
   "Room": "Camera",
-  "A room in a shared flat, priced per room. Not used to train the model.":
-    "Una camera in un appartamento condiviso, con prezzo per camera. Non usato per addestrare il modello.",
-  "Italy": "Italia",
-  "The ad places the flat in Italy (listed under a Swiss town). Not used to train the model.":
-    "L'annuncio colloca l'appartamento in Italia (pubblicato sotto un comune svizzero). Non usato per addestrare il modello.",
   "Encumbered": "Vincolato",
-  "Bare ownership, usufruct, life annuity or auction: not a plain sale. Not used to train the model.":
-    "Nuda proprietà, usufrutto, vitalizio o asta: non una vendita normale. Non usato per addestrare il modello.",
   "Furnished": "Arredato",
   "single": "singolo",
   "married": "coniugati",
   "{k} of {n} listings": "{k} di {n} annunci",
   "{k} of {n} flats for sale": "{k} di {n} appartamenti in vendita",
-  "Effective rent (rent + your tax Δ) vs model fair rent, shrunk towards 0 by the model's uncertainty. Negative = cheaper.":
-    "Affitto effettivo (affitto + tuo Δ imposte) rispetto all'affitto equo del modello, ridotto verso 0 secondo l'incertezza del modello. Negativo = più conveniente.",
-  "Price vs model fair price, shrunk towards 0 by the model's uncertainty. Negative = cheaper.":
-    "Prezzo rispetto al prezzo equo del modello, ridotto verso 0 secondo l'incertezza del modello. Negativo = più conveniente.",
-  "{p} chance the rent is below the true fair rent, given the model's uncertainty":
-    "{p} di probabilità che l'affitto sia sotto l'affitto equo reale, data l'incertezza del modello",
-  "{p} chance the price is below the true fair price, given the model's uncertainty":
-    "{p} di probabilità che il prezzo sia sotto il prezzo equo reale, data l'incertezza del modello",
   "Saving / mo": "Risparmio / mese",
   "Saving": "Risparmio",
-  "Likely saving vs fair rent, CHF per month (effective rent, shrunk for model uncertainty; positive = you pay less than fair)":
-    "Risparmio probabile rispetto all'affitto equo, CHF al mese (affitto effettivo, corretto per l'incertezza del modello; positivo = paghi meno dell'equo)",
-  "Likely saving vs fair price, CHF (shrunk for model uncertainty; positive = you pay less than fair)":
-    "Risparmio probabile rispetto al prezzo equo, CHF (corretto per l'incertezza del modello; positivo = paghi meno dell'equo)",
-  "Gross monthly rent; model fair rent ± its typical error below":
-    "Affitto mensile lordo; sotto, l'affitto equo del modello ± il suo errore tipico",
-  "Asking price; model fair price ± its typical error below":
-    "Prezzo richiesto; sotto, il prezzo equo del modello ± il suo errore tipico",
   "Municipality / quarter; title; then rooms, m², CHF/m², your tax Δ, days listed (and rent change), portals. More sorts in the Sort menu":
     "Comune / quartiere; titolo; poi locali, m², CHF/m², tuo Δ imposte, giorni online (e variazione dell'affitto), portali. Altri ordinamenti nel menu Ordina",
   "Municipality / quarter; title; then rooms, m², CHF/m², your tax Δ, days listed (and price change), portals. More sorts in the Sort menu":
@@ -89,19 +46,6 @@ export default {
   "no fair price estimate": "nessuna stima del prezzo equo",
   "/mo at fair rent": "/mese, pari all'affitto equo",
   "at fair price": "pari al prezzo equo",
-  "Likely saving CHF {n} below the fair price, shrunk for model uncertainty":
-    "Risparmio probabile di CHF {n} sotto il prezzo equo, corretto per l'incertezza del modello",
-  "Likely CHF {n} above the fair price, shrunk for model uncertainty":
-    "Probabilmente CHF {n} sopra il prezzo equo, corretto per l'incertezza del modello",
-  "Likely saving CHF {n}/mo below fair rent (CHF {y}/yr, incl. your tax Δ), shrunk for model uncertainty":
-    "Risparmio probabile di CHF {n}/mese sotto l'affitto equo (CHF {y}/anno, incluso il tuo Δ imposte), corretto per l'incertezza del modello",
-  "Likely CHF {n}/mo above fair rent (CHF {y}/yr, incl. your tax Δ), shrunk for model uncertainty":
-    "Probabilmente CHF {n}/mese sopra l'affitto equo (CHF {y}/anno, incluso il tuo Δ imposte), corretto per l'incertezza del modello",
-  "Raw: CHF {n}/mo {dir} the fair rent point estimate":
-    "Grezzo: CHF {n}/mese {dir} la stima puntuale dell'affitto equo",
-  "Raw: CHF {n} {dir} the fair price point estimate": "Grezzo: CHF {n} {dir} la stima puntuale del prezzo equo",
-  "Fair rent model range: CHF {lo}–{hi}": "Forbice del modello per l'affitto equo: CHF {lo}–{hi}",
-  "Fair price model range: CHF {lo}–{hi}": "Forbice del modello per il prezzo equo: CHF {lo}–{hi}",
   "{p}% below fair rent": "{p}% sotto l'affitto equo",
   "{p}% above fair rent": "{p}% sopra l'affitto equo",
   "{p}% below fair price": "{p}% sotto il prezzo equo",
@@ -110,9 +54,9 @@ export default {
     "Bassa affidabilità del modello: pochi appartamenti comparabili o superficie mancante, quindi l'affitto equo è una stima approssimativa",
   "Low model confidence: few comparable flats or missing size, so the fair price is a rough estimate":
     "Bassa affidabilità del modello: pochi appartamenti comparabili o superficie mancante, quindi il prezzo equo è una stima approssimativa",
+  "Rent history": "Storico dell'affitto",
   "Rent change": "Variazione dell'affitto",
   "Price change": "Variazione del prezzo",
-  "Rent history": "Storico dell'affitto",
   "Price history": "Storico del prezzo",
   "Rent history, {n} prices; arrow keys step through them":
     "Storico dell'affitto, {n} prezzi; scorrili con i tasti freccia",
@@ -150,4 +94,59 @@ export default {
   "< 1 km": "< 1 km",
   "2 – 4 km": "2 – 4 km",
   "4 km +": "4 km +",
+  "Deal = rent vs the fair rent we estimate; your tax is shown apart":
+    "Affare = affitto rispetto all'affitto equo stimato; le tue imposte sono a parte",
+  "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Effective rent = rent + tax Δ. Verdicts and savings compare the rent alone with the fair rent; tax counts in the score only if you raise the Tax weight.":
+    "Δ imposte = le tue imposte annue su reddito e sostanza in quel comune meno quelle nel comune di riferimento, al mese. Affitto effettivo = affitto + Δ imposte. Giudizi e risparmi confrontano solo l'affitto con l'affitto equo; le imposte contano nel punteggio solo se alzi il peso Imposte.",
+  "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Verdicts and savings compare the price alone with the fair price; tax counts in the score only if you raise the Tax weight. Owner-specific taxes (imputed rent, mortgage interest, property tax) are not modelled.":
+    "Δ imposte = le tue imposte annue su reddito e sostanza in quel comune meno quelle nel comune di riferimento, al mese. Giudizi e risparmi confrontano solo il prezzo con il prezzo equo; le imposte contano nel punteggio solo se alzi il peso Imposte. Le imposte dei proprietari (valore locativo, interessi ipotecari, imposta immobiliare) non sono considerate.",
+  "The rent is CHF {gap}/mo below the fair rent. {share}% of that is counted as likely saving (CHF {n}/mo, CHF {y}/yr): the rest is usually something the estimate cannot see.":
+    "L'affitto è CHF {gap}/mese sotto l'affitto equo. Il {share}% conta come risparmio probabile (CHF {n}/mese, CHF {y}/anno): il resto è di solito qualcosa che la stima non vede.",
+  "The rent is CHF {gap}/mo above the fair rent. {share}% of that is counted as likely extra cost (CHF {n}/mo, CHF {y}/yr): the rest is usually something the estimate cannot see.":
+    "L'affitto è CHF {gap}/mese sopra l'affitto equo. Il {share}% conta come probabile costo in più (CHF {n}/mese, CHF {y}/anno): il resto è di solito qualcosa che la stima non vede.",
+  "The price is CHF {gap} below the fair price. {share}% of that is counted as likely saving (CHF {n}): the rest is usually something the estimate cannot see.":
+    "Il prezzo è CHF {gap} sotto il prezzo equo. Il {share}% conta come risparmio probabile (CHF {n}): il resto è di solito qualcosa che la stima non vede.",
+  "The price is CHF {gap} above the fair price. {share}% of that is counted as likely extra cost (CHF {n}): the rest is usually something the estimate cannot see.":
+    "Il prezzo è CHF {gap} sopra il prezzo equo. Il {share}% conta come probabile costo in più (CHF {n}): il resto è di solito qualcosa che la stima non vede.",
+  "Asking rent vs the fair rent we estimate for a flat like this, without tax. Negative = cheaper.":
+    "Affitto richiesto rispetto all'affitto equo stimato per un appartamento simile, senza imposte. Negativo = più conveniente.",
+  "Asking price vs the fair price we estimate for a flat like this. Negative = cheaper.":
+    "Prezzo richiesto rispetto al prezzo equo stimato per un appartamento simile. Negativo = più conveniente.",
+  "likely saving / mo": "risparmio probabile / mese",
+  "likely extra / mo": "probabile extra / mese",
+  "/mo likely saving, of a CHF {gap} gap": "/mese di risparmio probabile, su CHF {gap} di differenza",
+  "/mo likely extra, of a CHF {gap} gap": "/mese probabilmente in più, su CHF {gap} di differenza",
+  "likely saving": "risparmio probabile",
+  "likely extra": "probabile extra",
+  "likely saving, of a CHF {gap} gap": "di risparmio probabile, su CHF {gap} di differenza",
+  "likely extra, of a CHF {gap} gap": "probabilmente in più, su CHF {gap} di differenza",
+  "Gross monthly rent; the fair rent we estimate below": "Affitto mensile lordo; sotto, l'affitto equo stimato",
+  "Asking price; the fair price we estimate below": "Prezzo richiesto; sotto, il prezzo equo stimato",
+  "Great deals with at most {n} open question: the first ones to look at. Regular flats only":
+    "Ottimi affari con al massimo {n} punto da chiarire: i primi da guardare. Solo appartamenti normali",
+  "Verdict: the rent against what flats like it usually ask · bigger dot = bigger saving":
+    "Giudizio: l'affitto rispetto a quello di appartamenti simili · punto più grande = risparmio maggiore",
+  "Verdict: the price against what flats like it usually ask · bigger dot = bigger saving":
+    "Giudizio: il prezzo rispetto a quello di appartamenti simili · punto più grande = risparmio maggiore",
+  "Deal = price vs the fair price we estimate · yield = estimated rent × 12 / price":
+    "Affare = prezzo rispetto al prezzo equo stimato · rendimento = affitto stimato × 12 / prezzo",
+  "Lease takeover (subentro): the current tenant looks for a successor. Compared with regular flats, but not used to build the estimate.":
+    "Subentro nel contratto: l'inquilino attuale cerca chi gli subentri. Confrontato con gli appartamenti normali, ma non usato per la stima.",
+  "Temporary or short stay, usually priced differently from a normal lease.":
+    "Affitto temporaneo o di breve durata, di solito con prezzi diversi da un contratto normale.",
+  "A room in a shared flat, priced per room.": "Una camera in un appartamento condiviso, con prezzo per camera.",
+  "Wanted": "Cercasi",
+  "Someone looking for a flat: the price is their budget, not a rent.":
+    "Qualcuno che cerca un appartamento: il prezzo è il suo budget, non un affitto.",
+  "Not a flat": "Non un appartamento",
+  "An office, a parking space or another place that is not a flat.":
+    "Un ufficio, un posteggio o un altro spazio che non è un appartamento.",
+  "Building": "Stabile",
+  "A house, a whole building or several units sold together, not one flat.":
+    "Una casa, uno stabile intero o più unità vendute insieme, non un singolo appartamento.",
+  "Abroad": "Estero",
+  "The ad places the flat outside Switzerland, under a Swiss town.":
+    "L'annuncio colloca l'appartamento fuori dalla Svizzera, sotto un comune svizzero.",
+  "Bare ownership, usufruct, life annuity or auction: not a plain sale.":
+    "Nuda proprietà, usufrutto, vitalizio o asta: non una vendita normale.",
 };

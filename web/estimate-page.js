@@ -12,7 +12,7 @@ import { $, isNum, nf0, nf1, esc, safeUrl, osmMap, storedTaxProfile, loadJson, i
 /* global L */
 const NOMINATIM = "https://nominatim.openstreetmap.org/search";
 const TICINO_VIEWBOX = "8.38,46.65,9.25,45.80"; // west, north, east, south
-const FLAGS = ["has_balcony", "has_parking", "has_elevator", "is_furnished", "lake_view", "terrace", "attic", "renovated", "garden"];
+const FLAGS = ["has_balcony", "has_parking", "has_elevator", "is_furnished", "lake_view", "terrace", "attic", "renovated", "garden", "luxury", "lakefront", "pool"];
 const NUMS = { living_space_m2: "m2", rooms: "r", floor: "f", year_built: "y" }; // form field -> URL key
 
 const state = {
@@ -277,7 +277,10 @@ function compsHtml(est, byKey, offer) {
       );
     })
     .join("");
-  return `<h3>${t("Comparable listings")}</h3><ol class="est-comps">${rows}</ol>`;
+  const intro = t("What similar flats nearby are listed for: about <b>{p}</b> at your size. They are a cross-check and do not change the estimate.", {
+    p: money(est.comps_price, offer),
+  });
+  return `<h3>${t("Comparable listings")}</h3><p class="est-note">${intro}</p><ol class="est-comps">${rows}</ol>`;
 }
 
 function renderEmpty(html) {
@@ -290,13 +293,9 @@ function renderEmpty(html) {
 
 function renderResult({ d, est, prop, rent }, offer) {
   const byKey = new Map((d.listings || []).map((l) => [l.key, l]));
-  const how =
-    est.method === "blend"
-      ? t("model + {n} comparable listings nearby", { n: est.comps.length })
-      : isNum(prop.latitude)
-        ? t("model only (fewer than 3 similar listings nearby)")
-        : t("model only (no location: area effects unknown)");
+  const how = isNum(prop.latitude) ? t("from the pricing model") : t("from the pricing model (no location: area effects unknown)");
   const notes = [];
+  if (isNum(prop.latitude) && !est.comps.length) notes.push(t("Fewer than 3 similar listings nearby to compare with."));
   if (est.class === "low") notes.push(t("Without the living space this is a rough estimate (rooms only)."));
   if (!state.place) notes.push(t("Place the flat on the map: location is one of the biggest price factors."));
   else if (!state.place.muni) notes.push(t("This location is outside the municipalities the model was fitted on: treat the estimate with caution."));
@@ -320,7 +319,7 @@ function renderResult({ d, est, prop, rent }, offer) {
     `<div class="est-card">` +
     `<p class="est-kicker">${offerText(offer, "fair")} · ${esc(how)}</p>` +
     `<p class="est-fair">${money(est.fair, offer)}<small>${unit(offer)}</small></p>` +
-    `<p class="est-sub">${perM2}${t("model error ±{e}", { e: money(modelErr, offer) })}</p>` +
+    `<p class="est-sub">${perM2}${t("typical error of the estimate ±{e}", { e: money(modelErr, offer) })}</p>` +
     rangeFigure(est, offer) +
     `<p class="est-note">${t(
       "Half of the flats like this one are listed between <b>{lo50}</b> and <b>{hi50}</b>{unit}, 8 in 10 between {lo80} and {hi80}. The spread is the difference between flats the model cannot see: condition, light, view, the exact building.",

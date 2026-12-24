@@ -13,11 +13,20 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from flatprice.dedup import to_bool
 from flatprice.offers import profile
 
 SIZE_BOUNDS = (12.0, 400.0)  # plausible living space, m2
+LARGE_SIZE_MAX = 600.0  # accepted up to here when the price per m2 is plausible
+# With this many m2 per room the size is credible, so an implausibly low price per m2
+# points at the price (a flat for sale at CHF 150,000 with 4.5 rooms and 115 m2).
+M2_PER_ROOM_BOUNDS = (12.0, 60.0)
 
 FURNISHED_RE = r"arredat|ammobiliat|furnish|möbliert|moebliert|meubl"
+UNFURNISHED_RE = (
+    r"\b(?:non|not|nicht|senza)[\s-]+(?:completamente\s+)?(?:arredat|ammobiliat|furnish|möbliert|moebliert|meubl)\w*|"
+    r"\bun(?:furnish|möbliert|moebliert)\w*"
+)
 FEATURE_COLS = ["is_furnished", "has_balcony", "has_parking", "has_elevator", "pets_allowed"]
 
 # A listing is dropped only if it HAS categories and EVERY one of them looks
@@ -40,23 +49,11 @@ def _to_list(v: Any) -> list[str]:
         try:
             parsed = json.loads(s)
         except (ValueError, TypeError):
-            parsed = [p for p in s.split(",")]
+            parsed = s.split(",")
         v = parsed if isinstance(parsed, list) else [parsed]
     if isinstance(v, (list, tuple, set, np.ndarray, pd.Series)):
         return [str(x).strip().upper() for x in v if x is not None and str(x).strip()]
     return [str(v).strip().upper()]
-
-
-def _to_bool(v: Any) -> bool:
-    if v is None:
-        return False
-    if isinstance(v, float) and np.isnan(v):
-        return False
-    if v is pd.NA:
-        return False
-    if isinstance(v, str):
-        return v.strip().lower() in {"1", "true", "yes", "y", "t"}
-    return bool(v)
 
 
 def is_non_residential(categories: list[str]) -> bool:
@@ -76,13 +73,19 @@ def clean(df: pd.DataFrame, active_only: bool = True, offer_type: str = "rent") 
     - keeps only `active` rows (if `active_only` and the column exists)
     - price falls back to price_net when missing (`price_imputed` = True)
     - drops rows with price outside price_bounds
-    - living_space_m2 outside SIZE_BOUNDS -> NaN; rooms outside rooms_bounds, or a
+    - living_space_m2 outside SIZE_BOUNDS -> NaN (up to LARGE_SIZE_MAX is kept when
+      the price per m2 is within rate_bounds); rooms outside rooms_bounds, or a
       price per room below room_rate_min -> NaN
     - chf_per_m2 = price / m2; if outside rate_bounds both chf_per_m2
-      and living_space_m2 are set to NaN (the size is implausible for the rent)
+      and living_space_m2 are set to NaN (the size is implausible for the rent).
+      Exception, sales only: below rate_bounds with a normal size per room
+      (M2_PER_ROOM_BOUNDS) the price is the suspect, so the size stays and the
+      row is marked data_suspect (not trained on, not scored). Rentals are left
+      out: there it is a room advertised with the whole flat's size.
     - utilities_pct = (gross - net) / gross * 100 where gross > net
     - m2_per_room, chf_per_room
-    - feature booleans normalised (None -> False); is_furnished OR title regex
+    - feature booleans normalised (None -> False); is_furnished OR title regex,
+      and False when the title only says "unfurnished" / "non arredato"
     - categories normalised to an upper-case list; non-residential ads dropped
     """
     df = df.copy()
@@ -90,7 +93,7 @@ def clean(df: pd.DataFrame, active_only: bool = True, offer_type: str = "rent") 
         return df.reset_index(drop=True)
 
     if active_only and "active" in df.columns:
-        df = df[df["active"].map(_to_bool)]
+        df = df[df["active"].map(to_bool)]
 
     for col in ["price", "price_net", "rooms", "living_space_m2", "latitude", "longitude",
                 "year_built", "days_on_market", "price_drop_pct"]:
@@ -104,12 +107,20 @@ def clean(df: pd.DataFrame, active_only: bool = True, offer_type: str = "rent") 
     prof = profile(offer_type)
     df = df[df["price"].between(*prof.price_bounds)]
 
-    df.loc[~df["living_space_m2"].between(*SIZE_BOUNDS), "living_space_m2"] = np.nan
+    size = df["living_space_m2"]
+    large_ok = size.between(SIZE_BOUNDS[1], LARGE_SIZE_MAX) & (df["price"] / size).between(*prof.rate_bounds)
+    df.loc[~size.between(*SIZE_BOUNDS) & ~large_ok, "living_space_m2"] = np.nan
     df.loc[~df["rooms"].between(*prof.rooms_bounds), "rooms"] = np.nan
     df.loc[df["price"] / df["rooms"] < prof.room_rate_min, "rooms"] = np.nan
 
     df["chf_per_m2"] = df["price"] / df["living_space_m2"]
     bad_rate = df["chf_per_m2"].notna() & ~df["chf_per_m2"].between(*prof.rate_bounds)
+    if prof.is_buy:
+        price_suspect = (df["chf_per_m2"] < prof.rate_bounds[0]) \
+            & (df["living_space_m2"] / df["rooms"]).between(*M2_PER_ROOM_BOUNDS)
+        suspect = df["data_suspect"].map(to_bool) if "data_suspect" in df.columns else False
+        df["data_suspect"] = (price_suspect | suspect).astype(bool)
+        bad_rate &= ~price_suspect
     df.loc[bad_rate, ["chf_per_m2", "living_space_m2"]] = np.nan
 
     both = df["price_net"].notna() & (df["price"] > df["price_net"])
@@ -122,11 +133,12 @@ def clean(df: pd.DataFrame, active_only: bool = True, offer_type: str = "rent") 
     for col in FEATURE_COLS:
         if col not in df.columns:
             df[col] = False
-        df[col] = df[col].map(_to_bool).astype(bool)
+        df[col] = df[col].map(to_bool).astype(bool)
     title = df["title"] if "title" in df.columns else pd.Series("", index=df.index)
-    df["is_furnished"] = df["is_furnished"] | title.fillna("").astype(str).str.lower().str.contains(
-        FURNISHED_RE, regex=True
-    )
+    title = title.fillna("").astype(str).str.lower()
+    unfurnished = title.str.contains(UNFURNISHED_RE, regex=True)
+    says_furnished = title.str.replace(UNFURNISHED_RE, " ", regex=True).str.contains(FURNISHED_RE, regex=True)
+    df["is_furnished"] = (df["is_furnished"] & ~unfurnished) | says_furnished
 
     cats = df["categories"] if "categories" in df.columns else pd.Series([[]] * len(df), index=df.index)
     df["categories"] = [_to_list(v) for v in cats]

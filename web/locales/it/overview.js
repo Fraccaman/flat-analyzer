@@ -49,11 +49,8 @@ export default {
   "{v} on the price": "{v} sul prezzo",
   "Floor {n}+": "Piano {n}+",
   "What adds value": "Cosa aggiunge valore",
-  "model premium on the price, everything else equal": "sovrapprezzo del modello, a parità di tutto il resto",
   "Price premium per feature, from the pricing model": "Sovrapprezzo per caratteristica, dal modello dei prezzi",
   "Feature": "Caratteristica",
-  "From the hedonic model behind the fair prices: the same flat (size, rooms, place, age) with and without the feature. Ads are not always complete, so small effects are noisy.":
-    "Dal modello edonico dietro ai prezzi equi: lo stesso appartamento (superficie, locali, luogo, età) con e senza la caratteristica. Gli annunci non sono sempre completi, quindi gli effetti piccoli sono incerti.",
   "too few listings": "troppo pochi annunci",
   "median CHF per m²": "CHF al m² mediani",
   "Distance": "Distanza",
@@ -72,8 +69,6 @@ export default {
   "Municipality": "Comune",
   "Tax Δ": "Δ imposte",
   "Default profile": "Profilo predefinito",
-  "Set your own on the Rent or Buy page: the deals there use it.":
-    "Imposta il tuo nella pagina Affitto o Acquisto: gli affari lì lo usano.",
   "{n} online": "{n} online",
   "Ads seen": "Annunci visti",
   "Every distinct ad ever found, online or not. The same flat on two portals counts once.":
@@ -128,9 +123,15 @@ export default {
   "{n} suspect readings set aside": "{n} rilevazioni sospette scartate",
   "Our database": "Il nostro database",
   "every ad we have ever found": "ogni annuncio che abbiamo mai trovato",
-  "Regular flats only (no takeovers, short stays or flagged ads). Verdicts use the default tax profile.":
-    "Solo appartamenti normali (niente subentri, soggiorni brevi o annunci segnalati). I giudizi usano il profilo fiscale predefinito.",
   "No data": "Nessun dato",
   "No data could be loaded.": "Impossibile caricare i dati.",
   "Could not build the overview: {error}": "Impossibile creare la panoramica: {error}",
+  "effect on the price of an {m2} m² flat, everything else equal":
+    "effetto sul prezzo di un appartamento di {m2} m², a parità di tutto il resto",
+  "From the pricing model behind the fair prices: the same {m2} m² flat (rooms, place, age) with and without the feature. Ads are not always complete, so small effects are noisy.":
+    "Dal modello dietro ai prezzi equi: lo stesso appartamento di {m2} m² (locali, luogo, età) con e senza la caratteristica. Gli annunci non sono sempre completi, quindi gli effetti piccoli sono incerti.",
+  "Set your own on the Rent or Buy page: every listing there shows your tax difference next to the deal.":
+    "Imposta il tuo nella pagina Affitto o Acquisto: ogni annuncio lì mostra la tua differenza d'imposta accanto all'affare.",
+  "Regular flats only (no takeovers, short stays or flagged ads). Verdicts compare the price with the fair price; tax does not count.":
+    "Solo appartamenti normali (niente subentri, soggiorni brevi o annunci segnalati). I giudizi confrontano il prezzo con il prezzo equo; le imposte non contano.",
 };

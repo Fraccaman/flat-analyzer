@@ -15,9 +15,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from flatprice.analysis.clean import _to_bool, clean
-from flatprice.analysis.fair_price import fit_fair_price, flat_key
+from flatprice.analysis.clean import clean
+from flatprice.analysis.fair_price import fit_fair_price
+from flatprice.analysis.identity import annotate
 from flatprice.analysis.score import score
+from flatprice.dedup import to_bool
 from flatprice.offers import OfferProfile, profile
 
 
@@ -60,7 +62,7 @@ def compute_tax(df: pd.DataFrame, config) -> tuple[pd.DataFrame, dict]:
     ref = int(tp.reference_bfs)
     df = df.copy()
     bfs = df["municipality_bfs"] if "municipality_bfs" in df.columns else pd.Series(None, index=df.index)
-    bfs_int = bfs.map(_bfs_int)
+    bfs_int = pd.Series([_bfs_int(v) for v in bfs], index=df.index, dtype=object)  # Int64.map gives pd.NA for None
     cache: dict[int, tuple[float, float, float]] = {}
     for b in sorted({b for b in bfs_int if b is not None}):
         try:
@@ -90,7 +92,8 @@ def _group_stats(df: pd.DataFrame, by: list[str], prof: OfferProfile) -> list[di
     d = df[df[by[0]].notna()]
     if d.empty:
         return []
-    clean_d = d.assign(_deal=d["deal_pct"].where(~d["suspicious"]))
+    # the deal column describes the market the model prices: regular flats only
+    clean_d = d.assign(_deal=d["deal_pct"].where(d["scorable"] & (d["listing_kind"] == "regular")))
     g = clean_d.groupby(by, dropna=False)
     price = "median_price" if prof.is_buy else "median_rent"
     cols = {
@@ -117,23 +120,30 @@ def _of_type(frame: pd.DataFrame, offer_type: str) -> pd.DataFrame:
 
 
 def _prepare(frame: pd.DataFrame, active_only: bool, offer_type: str) -> tuple[pd.DataFrame, dict, int]:
-    """active filter -> dedupe -> clean -> municipality / area. Returns (df, dedup_info, n_input)."""
+    """annotate -> active filter -> dedupe -> clean -> municipality / area. Returns (df, dedup_info, n_input).
+
+    `frame` holds every row of the offer type: what is known about a flat or a point
+    (flatprice.analysis.identity) is judged on all of them, delisted ones included."""
     from flatprice import geo  # lazy for monkeypatching
     from flatprice.dedup import dedupe, summary as dedup_summary
 
     n_input = int(len(frame))
+    frame = annotate(frame)
     if active_only and "active" in frame.columns:
-        frame = frame[frame["active"].map(_to_bool)]
+        frame = frame[frame["active"].map(to_bool)]
     deduped = dedupe(frame)
     dedup_info = dedup_summary(frame, deduped)
     df = clean(deduped, active_only=active_only, offer_type=offer_type)
     if df.empty:
         return df, dedup_info, n_input
+    df["price_basis"] = None if profile(offer_type).is_buy else np.where(
+        df["price_net"].notna() & (df["price"] > df["price_net"]), "split", "unknown")
     df = geo.assign_municipality(df)
     df = geo.assign_area(df)
     for c in ["municipality_bfs", "municipality", "area", "dist_center_km"]:
         if c not in df.columns:
             df[c] = np.nan
+    df["place_conflict"] = geo.place_conflict(df)
     return df, dedup_info, n_input
 
 
@@ -142,14 +152,15 @@ def with_history(df: pd.DataFrame, frame: pd.DataFrame, offer_type: str, days: i
     of `frame` delisted within `days` days of the newest sighting.
 
     They widen the fair-price model's training data and comparables pool but are
-    never published. A delisted ad of a flat that is still listed (same point,
-    rooms and m2, often relisted under a new id) is left out: it adds nothing and
+    never published. A delisted ad of a flat that is still listed (same
+    ``flat_id``, often relisted under a new id) is left out: it adds nothing and
     would be that flat's own comparable.
     """
     df = df.assign(_train_only=False)
     if days <= 0 or df.empty or "active" not in frame.columns or "last_seen" not in frame.columns:
         return df
-    inactive = frame[~frame["active"].map(_to_bool)]
+    frame = annotate(frame)
+    inactive = frame[~frame["active"].map(to_bool)]
     seen = pd.to_datetime(frame["last_seen"], utc=True, errors="coerce")
     recent = pd.to_datetime(inactive["last_seen"], utc=True, errors="coerce") >= seen.max() - pd.Timedelta(days=days)
     inactive = inactive[recent.fillna(False).to_numpy()]
@@ -158,7 +169,8 @@ def with_history(df: pd.DataFrame, frame: pd.DataFrame, offer_type: str, days: i
     hist, _, _ = _prepare(inactive, False, offer_type)
     if hist.empty:
         return df
-    hist = hist[~flat_key(hist, with_price=False).isin(set(flat_key(df, with_price=False)))]
+    listed = set(frame.loc[frame["key"].isin(df["key"]), "flat_id"])
+    hist = hist[~hist["flat_id"].isin(listed)]
     keep = [c for c in df.columns if c in hist.columns]
     return pd.concat([df, hist[keep].assign(_train_only=True)], ignore_index=True)
 
@@ -208,7 +220,8 @@ def estimate_rent(df: pd.DataFrame, rent_frame: pd.DataFrame | None, config,
 
 def analyze(frame: pd.DataFrame, config, active_only: bool = True, offer_type: str = "rent",
             rent_frame: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
-    """dedupe -> clean -> geo.assign_municipality -> geo.assign_area -> fit_fair_price -> tax -> score.
+    """dedupe -> clean -> geo.assign_municipality -> geo.assign_area -> fit_fair_price -> tax -> score
+    (deal fields, checks and pros, percentiles).
 
     Only listings of `offer_type` are analysed. Cross-portal duplicates are
     collapsed first (on active rows when `active_only`), so one flat counts
@@ -239,9 +252,12 @@ def analyze(frame: pd.DataFrame, config, active_only: bool = True, offer_type: s
         df, rent_info = estimate_rent(df, rent_frame, config, active_only)
     df, tax_info = compute_tax(df, config)
     df, scoring_info = score(df, scoring_cfg.weights, offer_type=offer_type)
+    if prof.is_buy:  # a price we do not believe gives no yield to sort by
+        df["gross_yield_pct"] = df["gross_yield_pct"].where(df["scorable"])
 
     from flatprice.quality import frame_counts
 
+    regular = df["scorable"] & (df["listing_kind"] == "regular")
     info = {
         "quality": frame_counts(df),
         "counts": {
@@ -251,12 +267,15 @@ def analyze(frame: pd.DataFrame, config, active_only: bool = True, offer_type: s
             "listings": n_clean,
             "suspicious": int(df["suspicious"].sum()),
             "data_suspect": int(df["data_suspect"].fillna(False).astype(bool).sum()) if "data_suspect" in df else 0,
+            "scorable": int(df["scorable"].sum()),
             "scored": int(df["score"].notna().sum()),
             "model_high": int((df["model_confidence"] == "high").sum()),
             "model_low": int((df["model_confidence"] == "low").sum()),
             "no_fair_price": int(df["fair_price"].isna().sum()),
             "with_tax": int(df["tax_delta_month"].notna().sum()),
-            "verdicts": {k: int(v) for k, v in df.loc[~df["suspicious"], "verdict"].value_counts().items()},
+            # regular flats only: takeovers have a verdict too, but are counted apart (kinds)
+            "verdicts": {k: int(v) for k, v in df.loc[regular, "verdict"].value_counts().items()},
+            "checks": {k: int(v) for k, v in df.loc[regular, "checks"].explode().value_counts().items()},
             "kinds": {k: int(v) for k, v in df["listing_kind"].value_counts().items()},
         },
         "scoring": scoring_info,

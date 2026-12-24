@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { progressive, federalTax, cantonBase, makeTaxCalculator, tablesUsable, multiplierPct } from "../../web/tax.js";
-import { percentiles, computeComponent, weightedScore, recompute } from "../../web/score.js";
+import { percentileIn, computeComponent, weightedScore, recompute, weightsToText, weightsFromText } from "../../web/score.js";
 
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 
@@ -69,11 +69,11 @@ test("municipality delta", () => {
 });
 
 test("percentiles with average-rank ties", () => {
-  assert.deepEqual(percentiles([10, 20, 20, 30]), [0, 50, 50, 100]);
-  assert.deepEqual(percentiles([30, 10, 20]), [100, 0, 50]);
-  assert.deepEqual(percentiles([5]), [50]);
-  assert.deepEqual(percentiles([3, 3, 3]), [50, 50, 50]);
-  assert.deepEqual(percentiles([]), []);
+  const all = (xs) => xs.map((x) => percentileIn([...xs].sort((a, b) => a - b), x, true));
+  assert.deepEqual(all([10, 20, 20, 30]), [0, 50, 50, 100]);
+  assert.deepEqual(all([30, 10, 20]), [100, 0, 50]);
+  // a listing that is not one of the reference values
+  assert.deepEqual([2, 2.5, 9, 0].map((x) => percentileIn([1, 2, 3, 4], x, false)), [37.5, 50, 100, 0]);
 });
 
 function sample() {
@@ -96,8 +96,8 @@ test("components and weighted score", () => {
   // tax (null -> 0): E-50 B0 C0 A50
   assert.deepEqual([m.A.comp_tax, m.B.comp_tax, m.C.comp_tax, m.E.comp_tax], [100, 50, 50, 0]);
   // price drop (null -> 0): B,C,E tie at avg rank 2 of 4
-  close(m.B.comp_price_drop, 100 / 3);
-  close(m.E.comp_price_drop, 100 / 3);
+  assert.equal(m.B.comp_price_drop, 33.3333); // 4 decimals, like the shipped ones
+  assert.equal(m.E.comp_price_drop, 33.3333);
   assert.equal(m.A.comp_price_drop, 100);
   // market time capped at 90: A10 C30 B90, E null
   assert.deepEqual([m.A.comp_market_time, m.C.comp_market_time, m.B.comp_market_time, m.E.comp_market_time], [0, 50, 100, null]);
@@ -142,4 +142,36 @@ test("computeComponent: no variance -> null (drops out of the score)", () => {
   assert.deepEqual(same.map((l) => l.comp_market_time), [null, null, null]);
   // the other weights are renormalised
   assert.equal(weightedScore({ comp_value: 80, comp_market_time: null }, { value: 0.5, market_time: 0.5 }), 80);
+});
+
+test("evidence: fewer open questions rank higher; unknown stays out", () => {
+  const ls = [3, 0, 1, 1, null].map((n_checks) => ({ n_checks }));
+  computeComponent(ls, "evidence");
+  assert.deepEqual(ls.map((l) => l.comp_evidence), [0, 100, 50, 50, null]);
+});
+
+test("only scorable listings are scored, against regular ones", () => {
+  const row = (price, o = {}) => ({ price, fair_price: 1000, shrink_k: 1, scorable: true, ...o });
+  const ls = [row(700), row(800), row(900), row(750, { listing_kind: "takeover" }), row(100, { listing_kind: "room", scorable: false })];
+  recompute(ls, { value: 1 });
+  assert.deepEqual(ls.map((l) => l.score), [100, 50, 0, 66.7, null]); // takeover: better than 2 of 3
+  assert.equal(ls[4].comp_value, null);
+});
+
+test("going back to the default tax profile restores the scores", () => {
+  const ls = [-50, 0, 0, 30].map((d, i) => ({ price: 1000 + i, fair_price: 1100, shrink_k: 0.5, tax_delta_month: d, municipality_bfs: i }));
+  const before = recompute(ls, W).map((l) => l.score);
+  const deltas = ls.map((l) => l.tax_delta_month);
+  recompute(ls, W, { taxDelta: () => 0 }); // no income: every tax delta is 0
+  assert.ok(ls.every((l) => l.comp_tax === null));
+  ls.forEach((l, i) => (l.tax_delta_month = deltas[i])); // what app.js rescore() does
+  assert.deepEqual(recompute(ls, W).map((l) => l.score), before);
+});
+
+test("weights in the URL are named: order and unknown parts do not matter", () => {
+  const K = ["value", "evidence", "tax"];
+  assert.equal(weightsToText({ value: 0.7, evidence: 0.3 }, K), "value:0.7,evidence:0.3,tax:0");
+  assert.deepEqual(weightsFromText("tax:0.2,evidence:0.3,yield:1,value:0", K), { tax: 0.2, evidence: 0.3, value: 0 });
+  assert.deepEqual(weightsFromText("0.5,0.2,0.1", K), {}); // the old positional form
+  assert.deepEqual(weightsFromText("value:,tax:-1,evidence:x", K), {});
 });

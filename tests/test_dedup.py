@@ -147,7 +147,169 @@ def test_summary_and_frame_without_optional_columns():
     assert dedupe(df.iloc[0:0]).empty
 
 
+# --------------------------------------------------------------------------- floors, pins, same portal
+
+
+def test_conflicting_floors_are_never_linked():
+    a, b = row("homegate", "1", floor=1), row("flatfox", "2", floor=4)
+    assert len(dedupe(frame(a, b))) == 2
+    assert len(dedupe(frame(a, {**b, "floor": 1}))) == 1
+    assert len(dedupe(frame(a, {**b, "alt_ids": {"homegate": "1"}}))) == 1  # the portals say so: they are
+
+
+def test_on_a_shared_pin_the_ad_text_must_match_too():
+    pin = {"loc_approx": True, "street": None}
+    a = row("homegate", "1", title="Attico con vista lago a Bissone", **pin)
+    assert len(dedupe(frame(a, row("tutti", "2", title="Rustico ristrutturato con pergola", **pin)))) == 2
+    assert len(dedupe(frame(a, row("tutti", "2", title="Attico con vista lago a Bissone", **pin)))) == 1
+    # on a pin 3% is no matching price
+    assert len(dedupe(frame(a, row("tutti", "2", rent=2050, title="Attico con vista lago a Bissone", **pin)))) == 2
+
+
+def test_two_ads_of_one_portal_are_not_joined_through_a_third():
+    df = frame(
+        row("homegate", "1", rent=2000, m2=80, title="Primo piano lato lago"),
+        row("homegate", "2", rent=2080, m2=80, title="Attico lato monte"),
+        row("flatfox", "3", rent=2040, m2=80, title="Attico lato monte"),
+    )
+    out = dedupe(df).set_index("key")
+    assert len(out) == 2
+    assert {s["key"] for s in out.loc["homegate:2", "sources"]} == {"homegate:2", "flatfox:3"}
+
+
+# --------------------------------------------------------------------------- rule (c): text
+
+TITLE = "Splendido duplex con giardino privato"
+
+
+def test_text_rule_links_far_copies():
+    df = frame(row("homegate", "1", title=TITLE), row("tutti", "2", lat=46.02, m2=81, title=TITLE.upper()))
+    out = dedupe(df)
+    assert len(out) == 1 and out.iloc[0]["dup_rule"] == "text"
+    street = {"title": "Appartamento", "street": "Via Clemente Maraini 12"}
+    out = dedupe(frame(row("homegate", "1", **street), row("tutti", "2", lat=46.02, **street)))
+    assert len(out) == 1 and out.iloc[0]["dup_rule"] == "text"
+
+
+@pytest.mark.parametrize("change", [
+    {"m2": 83.0},                                  # m2 +3.75%
+    {"m2": None},                                  # unknown on one side only
+    {"rent": 2040.0},                              # rent +2%
+    {"rooms": 4.5},
+    {"title": "Appartamento 3.5 locali Lugano"},   # another, generic title
+    {"alt_ids": {"homegate": "7"}},                # says it is a different homegate listing
+    {"first_seen": "2026-12-01T06:00:00+00:00", "last_seen": "2026-12-05T06:00:00+00:00"},  # never online together
+])
+def test_text_rule_rejects(change):
+    a = row("homegate", "1", title=TITLE, street=None)
+    b = row("tutti", "2", **{"lat": 46.02, "title": TITLE, "street": None, **change})
+    assert len(dedupe(frame(a, b))) == 2
+
+
+def test_text_rule_ignores_generic_titles():
+    kw = {"title": "Affittasi appartamento 3.5 locali a Lugano", "street": "Lugano"}
+    assert len(dedupe(frame(row("homegate", "1", **kw), row("tutti", "2", lat=46.02, **kw)))) == 2
+
+
+def test_text_rule_without_m2_needs_the_very_same_title():
+    a = row("homegate", "1", m2=None, title=TITLE, street="Via Maraini 12")
+    b = row("tutti", "2", m2=None, title=TITLE, street="Via Maraini 12", lat=46.02)
+    assert len(dedupe(frame(a, b))) == 1
+    assert len(dedupe(frame(a, {**b, "title": "Luminoso ultimo piano ristrutturato"}))) == 2
+
+
+def test_text_rule_is_one_to_one():
+    """Two units of a new building share title, size and price: which copy is whose is unknown."""
+    df = frame(row("homegate", "1", title=TITLE), row("tutti", "2", lat=46.02, title=TITLE),
+               row("tutti", "3", lat=46.02, title=TITLE))
+    assert len(dedupe(df)) == 3
+
+
+# --------------------------------------------------------------------------- net shown as gross
+
+
+def test_net_copy_takes_gross_and_net_from_the_copy_that_states_both():
+    net = row("homegate", "1", rent=1800, floor=2, first_price=1800.0, price_change_pct=0.0)
+    split = row("tutti", "2", rent=2090, price_net=1802, first_price=2090.0, price_change_pct=0.0)
+    c = dedupe(frame(net, {**split, "year_built": 1990, "image_url": "i"})).iloc[0]
+    assert (c["key"], c["price"], c["price_net"]) == ("tutti:2", 2090, 1802)  # nothing to correct
+    assert c["data_corrected"] is None and c["sources"][1]["basis"] == "net"
+    c = dedupe(frame({**net, "year_built": 1990, "image_url": "i"}, split)).iloc[0]
+    assert c["key"] == "homegate:1" and c["data_corrected"] == "gross_from_twin"
+    assert (c["price"], c["price_net"], c["price_change_pct"], c["price_drop_pct"]) == (2090, 1802, 0.0, 0.0)
+    assert [(s["key"], s.get("basis")) for s in c["sources"]] == [("homegate:1", "net"), ("tutti:2", None)]
+
+
+def test_net_match_is_exact_and_charges_are_plausible():
+    split = row("tutti", "2", rent=2090, price_net=1800)
+    assert len(dedupe(frame(row("homegate", "1", rent=1806), split))) == 2  # CHF 6 off
+    assert len(dedupe(frame(row("homegate", "1", rent=1000), row("tutti", "2", rent=1900, price_net=1000)))) == 2
+
+
+def test_net_flatfox_rent_never_replaces_a_gross_one():
+    split = row("homegate", "1", rent=2090, price_net=1800)
+    for ff_rent in (1800, 1700):  # the net rent, or a rent without its charges
+        c = dedupe(frame(split, row("flatfox", "2", rent=ff_rent, alt_ids={"homegate": "1"}))).iloc[0]
+        assert (c["key"], c["price"], c["price_net"]) == ("homegate:1", 2090, 1800)
+        assert c["data_corrected"] is None
+
+
+def test_canonical_flatfox_net_rent_is_replaced_by_the_split():
+    ff = row("flatfox", "2", rent=1700, floor=2, year_built=1990, image_url="i", alt_ids={"homegate": "1"})
+    c = dedupe(frame(row("homegate", "1", rent=2090, price_net=1800), ff)).iloc[0]
+    assert (c["key"], c["price"], c["price_net"]) == ("flatfox:2", 2090, 1800)
+    assert c["data_corrected"] == "gross_from_twin"
+
+
+def test_perturbed_homegate_rent_is_still_corrected():
+    """x1.366 is no plausible charge, and a flagged row's split proves nothing."""
+    ff = row("flatfox", "2", rent=1500, alt_ids={"homegate": "1"})
+    hg = row("homegate", "1", rent=2049, price_net=1800, floor=1)
+    c = dedupe(frame(hg, ff)).iloc[0]
+    assert (c["key"], c["price"], c["data_corrected"]) == ("homegate:1", 1500, "flatfox")
+    c = dedupe(frame({**hg, "rent": 1700, "price": 1700, "price_net": 1500, "data_flag": "perturbed"}, ff)).iloc[0]
+    assert (c["price"], c["data_corrected"]) == (1500, "flatfox")
+
+
+def test_three_copies_net_flatfox_and_flagged_homegate():
+    """The rooms come from Flatfox, the rent from tutti's text, which states the charges."""
+    hg = row("homegate", "1", rent=2459, rooms=5.5, floor=1, year_built=1990, image_url="i", data_flag="perturbed")
+    ff = row("flatfox", "2", rent=1800, alt_ids={"homegate": "1"})
+    c = dedupe(frame(hg, ff, row("tutti", "3", rent=2090, price_net=1800))).iloc[0]
+    assert c["key"] == "homegate:1" and c["n_sources"] == 3
+    assert (c["price"], c["price_net"], c["rooms"]) == (2090, 1800, 3.5)
+    assert {s["key"]: s.get("basis") for s in c["sources"]} == {"homegate:1": None, "flatfox:2": "net", "tutti:3": None}
+
+
+def test_gross_to_net_switch_within_an_ad_is_no_price_change():
+    history = [["2026-11-01", 1800.0], ["2026-11-10", 2090.0], ["2026-11-20", 2090.0]]
+    r = row("tutti", "1", rent=2090, price_net=1800, first_price=1800.0, min_price=1800.0,
+            price_history=history, price_change_pct=16.1)
+    c = dedupe(frame(r)).iloc[0]
+    assert (c["first_price"], c["min_price"], c["price_change_pct"], c["price_drop_pct"]) == (2090, 2090, 0, 0)
+    assert c["price_history"] == [["2026-11-01", 2090.0], ["2026-11-20", 2090.0]]
+    # a real cut stays one
+    r = row("tutti", "1", rent=2090, price_net=1800, first_price=2200.0, price_change_pct=-5.0)
+    assert dedupe(frame(r)).iloc[0]["price_drop_pct"] == pytest.approx(5.0)
+
+
 # --------------------------------------------------------------------------- pipeline
+
+
+def test_same_title_with_two_sizes_are_two_units():
+    kw = {"title": "Residenza Aurora - nuovi appartamenti in centro"}
+    rows = [row(p, i, rent=rent, m2=m2, **kw) for p in ("homegate", "flatfox")
+            for i, rent, m2 in ((1, 2000, 80.0), (2, 2050, 82.0))]
+    out = dedupe(frame(*rows))
+    assert sorted(out["living_space_m2"]) == [80.0, 82.0]
+
+
+def test_a_rent_cut_in_the_ad_itself_beats_an_older_copy():
+    copy = row("tutti", "1", rent=2000, price_net=1800)
+    ad = row("flatfox", "2", rent=1900, alt_ids={"tutti": "1"}, first_price=2000.0, floor=2, year_built=1990)
+    assert dedupe(frame(ad, copy))["price"].tolist() == [1900]
+    # without a cut of its own, the lower figure is taken for the net rent
+    assert dedupe(frame({**ad, "first_price": 1900.0}, copy))["price"].tolist() == [2000]
 
 
 def test_pipeline_counts_duplicate_once():

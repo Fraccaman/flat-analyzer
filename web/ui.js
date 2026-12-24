@@ -7,9 +7,9 @@
 import { t, LOCALE, translatePage, initLangButton } from "./i18n.js";
 import { OFFERS } from "./offers.js";
 import { initThemeButton } from "./theme.js";
+export { isNum, nf0, nf1, chf, approx, esc, signed } from "./format.js";
 
 export const $ = (sel) => document.querySelector(sel);
-export const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
 /* ---------- page setup ---------- */
 /** Common to every page: translate the static HTML, wire the language and theme buttons. */
@@ -23,10 +23,6 @@ export function initPage() {
 export const offerText = (offer, key, vars) => t(OFFERS[offer].text[key], vars);
 
 /* ---------- formatting ---------- */
-export const nf0 = new Intl.NumberFormat("de-CH", { maximumFractionDigits: 0 });
-export const nf1 = new Intl.NumberFormat("de-CH", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-/** Amount without currency, "–" when unknown (1'234). */
-export const chf = (v) => (isNum(v) ? nf0.format(v) : "–");
 /** Date / time in the page language; "" when `iso` is missing or invalid. */
 const dateFormat = (opts) => {
   const f = new Intl.DateTimeFormat(LOCALE, opts);
@@ -40,8 +36,6 @@ export const fmtDateTime = dateFormat({ dateStyle: "medium", timeStyle: "short" 
 const dayFormat = dateFormat({ day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" });
 /** "YYYY-MM-DD" as a short date (6 Dec 26); the input itself when it is not a date. */
 export const fmtDay = (day) => dayFormat(`${day}T00:00:00Z`) || day;
-export const esc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 /** The URL if it is http(s), else null (ads come from scraped data). */
 export const safeUrl = (u) => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : null);
 

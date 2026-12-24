@@ -1,43 +1,64 @@
 """Cross-validated comparison of fair-price model variants.
 
-    uv run python scripts/eval_model.py [--offer rent|buy|both] [--seeds 5] [--config config.yaml]
+    uv run python scripts/eval_model.py [--offer rent|buy|both] [--seeds 5] [--first-seed N]
+                                        [--folds flat|project] [--config config.yaml]
+
+Rentals and sales are independent, so they can run side by side:
+
+    for o in rent buy; do uv run python scripts/eval_model.py --offer $o > eval_$o.txt & done; wait
 
 The listings go through the pipeline's own preparation (active filter,
 cross-portal dedupe, cleaning, municipality / area), so the numbers describe
 the rows the shipped model actually sees.
 
-All numbers are 5-fold out-of-fold (duplicate listings kept in one fold) and
-measured on the same rows for every variant: regular listings (no lease
-takeovers / short-term stays / encumbered sales) with m2 for the full model,
-and regular listings without m2 for the no-m2 fallback model.
+Main table: 5-fold out-of-fold errors, measured on the same rows for every variant:
+regular published listings, with m2 for the full model and without for the no-m2 one.
 
-  rmse_log  root mean squared error of log(price) - log(fair), mean over seeds
-  ±sd       its spread over the CV seeds (fold-split noise)
-  MAE       mean |fair / price - 1|, in %
-  R2        1 - SSE/SST on log price
-  Δ vs ship paired bootstrap of the rmse difference to the shipped spec on the
-            same rows (squared errors averaged over seeds first): mean and
-            95% interval. An interval that contains 0 is no evidence either way.
+  rmse_log   root mean squared error of log(price) - log(fair), mean over seeds
+  ±sd        its spread over the CV seeds (fold-split noise)
+  MAE        mean |fair / price - 1|, in %
+  R2         1 - SSE/SST on log price
+  Δ vs prev  difference in rmse to the previous model / to the shipped one on the same
+  Δ vs new   rows (squared errors averaged over seeds first), with a 95% interval from
+             resampling whole flats. An interval that contains 0 is no evidence either way.
 
-OLD = the pre-2026-11 method (OLS, old feature set, area dummies with a tiny
-ridge, trained on every listing incl. takeovers), run through the same CV.
+--folds project keeps everything that may be one project in one fold (same flat, title of
+18+ characters, numbered street or map point) and resamples projects: how well the model
+prices a building it has not seen.
+
+As of a date: the models learn from the ads first seen before the date and price the ones
+first seen later (other ads of a known flat left out). This is the closest to daily use.
+
+Coverage: how often the asking price is inside the 50% / 80% range built from
+price_sigma_log. As of a date, the range is built from the earlier ads only.
+
+Grubbs: the method-comparison split of the CV error, printed as a diagnostic only. It
+assumes the linear model and the comparables err independently; they do not (both miss
+the same condition, view and building), so its "error sd" is too small.
+
+PREVIOUS = the model shipped until 2026-12: straight-line size and rooms, no word flags,
+barely penalised dummies, blended with the comparables by inverse CV MSE.
 """
 
 from __future__ import annotations
 
 import argparse
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from typing import Callable
 
 import numpy as np
+import pandas as pd
 
-from flatprice.analysis.fair_price import (CV_SEED, OLD_SPEC, RIDGE_LAMBDA, ModelSpec, estimate_class, masks,
-                                           prepare)
+from flatprice.analysis import boost
+from flatprice.analysis import fair_price as fp
+from flatprice.analysis.estimate import Z50, Z80
 from flatprice.config import load_config
 from flatprice.offers import profile
 from flatprice.store import Store
 
-SHIPPED = "SHIPPED (comps blend, inv CV-MSE)"
+PREVIOUS, SHIPPED = "PREVIOUS (linear + comparables)", "NEW, as shipped"
 N_BOOT = 2000
+ASOF_QUANTILES = (0.6, 0.8)  # share of the ads that lies before the cut-off dates
 
 
 def load_frame(config_path: str, offer_type: str):
@@ -56,133 +77,260 @@ def load_frame(config_path: str, offer_type: str):
     return with_history(df, rows, offer_type, scoring_for(cfg, offer_type).history_days), cfg
 
 
-def run_variant(df, spec: ModelSpec, seed: int = CV_SEED, offer_type: str = "rent") -> dict:
-    """{"high": res, "low": res} of estimate_class, plus each class's eval rows and log prices."""
-    d, ctx, groups, folds = prepare(df, seed=seed)
-    scam = profile(offer_type).scam_max_price
-    m = masks(d, spec)  # the same row roles as fit_fair_price
-    y = np.log(d["price"].to_numpy(float))
-    ev_hi = m.has_m2 & m.scored
-    ev_lo = ~m.has_m2 & m.has_rooms & m.scored  # the rows the fallback serves
-    hi = estimate_class(d, ctx, groups, folds, spec, True, m.has_m2 & m.train, m.has_m2, ev_hi, scam_max_price=scam)
-    lo = estimate_class(d, ctx, groups, folds, spec, False, m.has_rooms & m.train, ~m.has_m2 & m.has_rooms,
-                        ev_lo, tau2_override=hi["tau2"], scam_max_price=scam)
-    hi["eval"], lo["eval"] = ev_hi, ev_lo
-    return {"high": hi, "low": lo, "y": y}
+def project_groups(df: pd.DataFrame, groups: np.ndarray) -> np.ndarray:
+    """Flat groups joined when they share a long title, a numbered street or an exact point
+    (points count only where `loc_approx` tells them from a town's default pin)."""
+    title = df["title"].fillna("").astype(str).str.lower().str.replace(r"\W", "", regex=True)
+    street = df["street"].fillna("").astype(str).str.lower().str.replace(r"\W", "", regex=True)
+    point = df["latitude"].round(4).astype(str) + "," + df["longitude"].round(4).astype(str)
+    exact = ~df["loc_approx"].fillna(False).astype(bool) if "loc_approx" in df.columns else pd.Series(False, df.index)
+    keys = [title.where(title.str.len() >= 18), street.where(street.str.contains(r"[a-z]{4}.*\d")), point.where(exact)]
+    out = pd.Series(groups)
+    while True:  # the smallest label spreads through every shared key
+        before = out
+        for k in keys:
+            out = out.groupby(k.reset_index(drop=True)).transform("min").fillna(out).astype(int)
+            out = out.groupby(groups).transform("min")
+        if out.equals(before):
+            return out.to_numpy()
 
 
-def sq_errors(r: dict, cls: str) -> np.ndarray:
-    """Squared log errors of a class's final estimate on its eval rows (NaN where none)."""
-    ev = r[cls]["eval"]
-    return (r["y"][ev] - r[cls]["final"][ev]) ** 2
+@dataclass
+class Task:
+    """One model class to fit and score: what every variant gets."""
+
+    df: pd.DataFrame
+    ctx: fp._Ctx
+    groups: np.ndarray
+    folds: np.ndarray
+    with_m2: bool
+    train: np.ndarray
+    predict: np.ndarray
+    scored: np.ndarray  # rows whose out-of-fold error counts
+    offer: str
+
+    @property
+    def y(self) -> np.ndarray:
+        return np.log(self.df["price"].to_numpy(float))
+
+    def mse(self, pred: np.ndarray, rows: np.ndarray | None = None) -> float:
+        rows = self.scored if rows is None else rows
+        return float(np.mean((self.y - pred)[rows] ** 2))
+
+    def comps(self, base: np.ndarray, slope: float, misses: bool = False) -> np.ndarray:
+        """Comparables-only log estimate; with `misses`, base + the neighbours' median miss."""
+        prof = profile(self.offer)
+        pool = self.train & ~fp.too_good(self.df, np.exp(base), prof.scam_max_price, prof.is_buy)
+        out = np.full(len(self.df), np.nan)
+        for i, c in fp.comparables(self.df, pool, self.predict, self.with_m2, slope, self.groups).items():
+            if c["logs"] is not None:
+                out[i] = base[i] + np.median((self.y - base)[c["rows"]]) if misses else np.median(c["logs"])
+        return out
 
 
-def summarize(runs: list[dict], cls: str) -> dict:
-    """Mean / sd over seeds of the CV metrics, and the seed-averaged squared errors per row."""
-    ms = [r[cls]["cv"]["final"] for r in runs]
-    if not ms or not ms[0].get("n"):
-        return {"n": 0}
-    rm = np.array([m["rmse_log"] for m in ms])
-    return {"n": ms[0]["n"], "rmse": rm.mean(), "sd": rm.std(ddof=1) if len(rm) > 1 else 0.0,
-            "mae": np.mean([m["mae_pct"] for m in ms]), "r2": np.mean([m["r2"] for m in ms]),
-            "sq": np.nanmean(np.vstack([sq_errors(r, cls) for r in runs]), axis=0)}
+Variant = Callable[[Task], np.ndarray]
 
 
-def paired_delta(sq: np.ndarray, sq_ref: np.ndarray, rng: np.random.Generator) -> tuple[float, float, float]:
-    """rmse(sq) - rmse(sq_ref) and its 95% paired-bootstrap interval."""
-    ok = np.isfinite(sq) & np.isfinite(sq_ref)
-    a, b = sq[ok], sq_ref[ok]
-    idx = rng.integers(0, len(a), size=(N_BOOT, len(a)))
-    boot = np.sqrt(a[idx].mean(axis=1)) - np.sqrt(b[idx].mean(axis=1))
-    return float(np.sqrt(a.mean()) - np.sqrt(b.mean())), float(np.quantile(boot, .025)), float(np.quantile(boot, .975))
+def _oof(t: Task, X: np.ndarray, fit: Callable, predict: Callable) -> np.ndarray:
+    """Out-of-fold for training rows, full fit for the others."""
+    pred = np.full(len(X), np.nan)
+    new = t.predict & ~t.train
+    if new.any():
+        pred[new] = predict(fit(X[t.train], t.y[t.train]), X[new])
+    for f in np.unique(t.folds[t.train]):
+        test, rest = t.train & (t.folds == f), t.train & (t.folds != f)
+        pred[test] = predict(fit(X[rest], t.y[rest]), X[test])
+    return pred
 
 
-def fmt(s: dict, ref: dict | None, rng) -> str:
-    if not s.get("n"):
-        return f"{'–':>16} {'–':>7} {'–':>6} {'–':>4} {'':>24}"
-    head = f"{s['rmse']:.4f} ±{s['sd']:.4f} {s['mae']:6.2f}% {s['r2']:6.3f} {s['n']:4d}"
-    if ref is None or s is ref:
-        return head + f" {'(reference)':>24}"
-    d, lo, hi = paired_delta(s["sq"], ref["sq"], rng)
-    star = "*" if hi < 0 or lo > 0 else " "
-    return head + f" {d:+.4f} [{lo:+.4f},{hi:+.4f}]{star}"
+def previous(t: Task) -> np.ndarray:
+    """The model shipped until 2026-12."""
+    d, ctx = fp.prepare(t.df.drop(columns="loc_approx", errors="ignore"))[:2]  # it took every point at face value
+    t = replace(t, df=d, ctx=ctx)
+    size = {"log_m2": np.log(d["living_space_m2"]), "rooms": fp._rooms(d, ctx)} if t.with_m2 else {"rooms": d["rooms"]}
+    words = {w[2:] for w in fp.WORD_FLAGS}
+    dummies = {n: v for n, v in fp._dummies(d, ctx).items() if n not in words}
+    bucket = d["year_built"].map(fp.year_bucket)
+    cols = {"intercept": np.ones(len(d)), **size,
+            "center": d["_dist_center_km"].fillna(ctx.dist_fill).clip(*fp.DIST_CLIP),
+            "lake": np.log1p(d["_dist_lake_km"].fillna(ctx.lake_fill).clip(*fp.LAKE_CLIP)),
+            **dummies, **{b: (bucket == b).astype(float) for b in fp.YEAR_BUCKETS}}
+    X = np.column_stack([np.asarray(v, dtype=float) for v in cols.values()])
+    pen = np.array([0.0 if n == "intercept" else 10.0 if n.startswith("area_") else 1e-3 for n in cols])
+    fit = lambda A, y: fp._ridge(A, y, pen)  # noqa: E731
+    h = _oof(t, X, fit, lambda beta, A: A @ beta)
+    return blended(t, h, t.comps(h, fit(X[t.train], t.y[t.train])[1]))
 
 
-def variants() -> list[tuple[str, ModelSpec, bool]]:
-    """(name, spec, trained with the delisted history too)."""
-    base = ModelSpec(features="old", robust=False, area_lambda=RIDGE_LAMBDA, exclude_kinds=True, comps=False)
-    new = replace(base, features="new")
-    out: list[tuple[str, ModelSpec]] = [
-        (SHIPPED, ModelSpec()),
-        ("SHIPPED, active listings only", ModelSpec()),
-        ("OLD (OLS, old features, all kinds)", OLD_SPEC),
-        ("OLS, old features, regular only", base),
-        ("OLS + new features", new),
-        ("  + Huber robust", replace(new, robust=True)),
-    ]
-    for lam in (1.0, 30.0):
-        out.append((f"OLS + new feat. + area shrink {lam:g}", replace(new, area_lambda=lam)))
-    out += [
-        ("comps blend, inv error variance", ModelSpec(blend="grubbs")),
-        ("SHIPPED but Huber robust", ModelSpec(robust=True)),
-        ("comps on hedonic residuals", ModelSpec(comps_on="residual")),
-        ("comps on residuals, inv error variance", ModelSpec(comps_on="residual", blend="grubbs")),
-    ]
-    assert ModelSpec().blend == "cv" and not ModelSpec().robust
-    no_history = {"SHIPPED, active listings only", "OLD (OLS, old features, all kinds)"}
-    return [(name, spec, name not in no_history) for name, spec in out]
+def blended(t: Task, h: np.ndarray, c: np.ndarray) -> np.ndarray:
+    """Inverse-CV-MSE average of model and comparables where that lowers the CV error, else the model."""
+    both = t.scored & np.isfinite(h) & np.isfinite(c)
+    wh, wc = 1 / t.mse(h, both), 1 / t.mse(c, both)
+    mix = np.where(np.isfinite(c), (wh * h + wc * c) / (wh + wc), h)
+    return mix if t.mse(mix, both) < t.mse(h, both) else h
 
 
-def report(df, offer_type: str, seeds: list[int]) -> None:
-    rng = np.random.default_rng(0)
-    hist = df["_train_only"].to_numpy(bool) if "_train_only" in df else np.zeros(len(df), bool)
-    active = df[~hist].reset_index(drop=True)
-    print(f"\n=== {offer_type}: {len(active)} active listings + {int(hist.sum())} delisted (training only),"
-          f" CV seeds {seeds} ===")
-    cols = f"{'rmse_log':>6} {'±sd':>7} {'MAE':>7} {'R2':>6} {'n':>4} {'Δ vs ship [95%]':>24}"
-    print(f"{'variant':36s} | {'full model (m2)':^{len(cols)}} | {'fallback (no m2)':^{len(cols)}}")
-    print(f"{'':36s} | {cols} | {cols}")
-    print("-" * (36 + 2 * len(cols) + 6))
-    runs_by: dict[str, list[dict]] = {}
-    ref: dict = {}
-    for name, spec, history in variants():
-        runs = [run_variant(df if history else active, spec, s, offer_type) for s in seeds]
-        runs_by[name] = runs
-        sm = {c: summarize(runs, c) for c in ("high", "low")}
-        if name == SHIPPED:
-            ref = sm
-        print(f"{name:36s} | {fmt(sm['high'], ref.get('high'), rng)} | {fmt(sm['low'], ref.get('low'), rng)}")
-    print("* = the 95% interval excludes 0")
+def spec_variant(**changes) -> Variant:
+    """The shipped model with some ModelSpec fields changed."""
+    return lambda t: _estimates(t, **changes)["final"]
 
-    print(f"\nComparables diagnostics (shipped spec, seed {seeds[0]}, rows where comps exist):")
-    r = runs_by[SHIPPED][0]
-    for cls in ("high", "low"):
-        cv = r[cls]["cv"]
-        f = lambda m: (f"{m['rmse_log']:.4f}" if m and m.get("n") else "–")  # noqa: E731
-        print(f"  {cls:4s} n={cv['comps'].get('n', 0):4d}  hedonic {f(cv.get('hedonic_on_comps_rows'))}"
-              f"  comps {f(cv.get('comps'))}  blend {f(cv.get('blend'))}")
-        g = r[cls].get("grubbs")
-        if g:
-            print(f"       this class alone: tau={np.sqrt(g['tau2']):.3f}  hedonic err sd={np.sqrt(g['var_h']):.3f}"
-                  f"  comps err sd={np.sqrt(g['var_c']):.3f}  w_hedonic={r[cls].get('blend_weight_hedonic') or 0:.3f}")
-        if r[cls]["tau2"]:
-            print(f"       listing-level sd used: tau={np.sqrt(r[cls]['tau2']):.3f}"
-                  + (" (borrowed from the m2 class)" if cls == "low" else ""))
-        print(f"       fair_sigma_log by method: { {k: round(v, 4) for k, v in r[cls]['sigma'].items() if v} }")
 
-    print("\nLargest out-of-fold misses (shipped spec, seed-averaged):")
-    for cls in ("high", "low"):
-        sq = summarize(runs_by[SHIPPED], cls).get("sq")
-        if sq is None:
+def _estimates(t: Task, **changes) -> dict:
+    spec = replace(fp.spec_for(t.offer), **changes)
+    return fp.class_estimates(t.df, t.ctx, t.train, t.predict, t.with_m2, spec, t.folds)
+
+
+def trees_only(t: Task) -> np.ndarray:
+    X, _ = fp._boost_inputs(t.df, t.ctx, fp.spec_for(t.offer))
+    return _oof(t, X, boost.fit, boost.predict)
+
+
+def with_comps(t: Task) -> np.ndarray:
+    e = _estimates(t)
+    return blended(t, e["final"], t.comps(e["final"], e["size_slope"]))
+
+
+def with_misses(t: Task) -> np.ndarray:
+    e = _estimates(t)
+    c = t.comps(e["final"], e["size_slope"], misses=True)
+    return np.where(np.isfinite(c), 0.8 * e["final"] + 0.2 * c, e["final"])
+
+
+def active_only(t: Task) -> np.ndarray:
+    return _estimates(replace(t, train=t.train & ~fp._flag(t.df, "_train_only")))["final"]
+
+
+def variants(offer: str, with_m2: bool) -> dict[str, Variant]:
+    spec = fp.spec_for(offer)
+    out: dict[str, Variant] = {PREVIOUS: previous, SHIPPED: spec_variant()}
+    if with_m2:
+        other = 0.0 if spec.boost_weight else 0.5
+        out["NEW, linear model only" if spec.boost_weight else "NEW averaged with trees"] = spec_variant(boost_weight=other)
+        out["trees only"] = trees_only
+        out["NEW without size interactions"] = spec_variant(interactions=False)
+    else:
+        out["NEW, Huber weights switched"] = spec_variant(robust_no_m2=not spec.robust_no_m2)
+    out["NEW without luxury / lake / pool words"] = spec_variant(words=False)
+    out["NEW blended with comparables"] = with_comps
+    out["NEW + 0.2 x comparables' misses"] = with_misses
+    out["NEW, active listings only"] = active_only
+    return out
+
+
+def tasks(df: pd.DataFrame, offer: str, seed: int, folds: str) -> tuple[dict[str, Task], np.ndarray]:
+    """{"with m2": Task, "without m2": Task} and the groups to resample."""
+    d, ctx, groups, fold = fp.prepare(df, seed=seed)
+    units = project_groups(d, groups) if folds == "project" else groups
+    fold = fp.cv_folds(units, seed=seed) if folds == "project" else fold
+    m = fp.masks(d)
+    make = lambda hi, rows, scored: Task(d, ctx, groups, fold, hi, rows & m.train, rows, scored & m.scored, offer)  # noqa: E731
+    return {"with m2": make(True, m.has_m2, m.has_m2),
+            "without m2": make(False, m.has_rooms, m.has_rooms & ~m.has_m2)}, units
+
+
+def paired_delta(sq: np.ndarray, ref: np.ndarray, units: np.ndarray) -> tuple[float, float, float]:
+    """rmse(sq) - rmse(ref) and its 95% interval, resampling whole units (flats or projects)."""
+    _, u = np.unique(units, return_inverse=True)
+    n = u.max() + 1
+    a, b, size = np.bincount(u, sq, n), np.bincount(u, ref, n), np.bincount(u, minlength=n)
+    pick = np.random.default_rng(0).integers(0, n, size=(N_BOOT, n))
+    total = size[pick].sum(axis=1)
+    diff = np.sqrt(a[pick].sum(axis=1) / total) - np.sqrt(b[pick].sum(axis=1) / total)
+    return float(np.sqrt(sq.mean()) - np.sqrt(ref.mean())), *(float(q) for q in np.quantile(diff, [.025, .975]))
+
+
+def fmt_delta(sq: np.ndarray, ref: np.ndarray, units: np.ndarray) -> str:
+    if sq is ref:
+        return f"{'(reference)':>26}"
+    d, lo, hi = paired_delta(sq, ref, units)
+    return f"{d:+.4f} [{lo:+.4f},{hi:+.4f}]{'*' if hi < 0 or lo > 0 else ' '}"
+
+
+def coverage(r: np.ndarray, sd: float) -> str:
+    """Share of log deviations inside the central 50% / 80% range for standard deviation `sd`."""
+    return " ".join(f"{np.mean(np.abs(r) <= z * sd):6.2f}" for z in (Z50, Z80))
+
+
+def grubbs(y: np.ndarray, h: np.ndarray, c: np.ndarray) -> dict:
+    """Split of two methods' CV errors into a shared part (tau) and their own error sd."""
+    mse_h, mse_c = np.mean((y - h) ** 2), np.mean((y - c) ** 2)
+    tau2 = (mse_h + mse_c - np.mean((h - c) ** 2)) / 2
+    own = lambda v: float(np.sqrt(max(v - tau2, 0)))  # noqa: E731
+    return {"tau": float(np.sqrt(max(tau2, 0))), "model": own(mse_h), "comparables": own(mse_c),
+            "corr": float(np.corrcoef(y - h, y - c)[0, 1])}
+
+
+def report(df: pd.DataFrame, offer: str, seeds: list[int], folds: str) -> None:
+    hist = fp._flag(df, "_train_only")
+    print(f"\n=== {offer}: {(~hist).sum()} active listings + {hist.sum()} delisted (training only), CV seeds {seeds},"
+          f" folds by {folds} ===")
+    by_seed = [tasks(df, offer, s, folds) for s in seeds]
+    units = by_seed[0][1]
+    mse_m2 = None
+    for cls, with_m2 in (("with m2", True), ("without m2", False)):
+        runs = [t[cls] for t, _ in by_seed]
+        rows = runs[0].scored
+        if rows.sum() < 20:
+            print(f"\n{cls}: only {rows.sum()} rows, skipped")
             continue
-        d, _, _, _ = prepare(df, seed=seeds[0])  # same row order as run_variant
-        rows = d[r[cls]["eval"]].reset_index(drop=True)
-        pred = np.exp(r[cls]["final"][r[cls]["eval"]])
-        for i in np.argsort(-np.nan_to_num(sq, nan=-1))[:5]:
-            row = rows.iloc[i]
-            print(f"  {cls:4s} {np.sqrt(sq[i]):.2f}  price {row['price']:>10,.0f}  fair {pred[i]:>10,.0f}"
-                  f"  rooms {row['rooms']}  m2 {row['living_space_m2']}  {str(row.get('portal'))[:9]:9s}"
-                  f"  {str(row.get('title'))[:60]}")
+        y, u = runs[0].y[rows], units[rows]
+        pred = {name: np.array([v(t)[rows] for t in runs]) for name, v in variants(offer, with_m2).items()}
+        sq = {name: ((y - p) ** 2).mean(axis=0) for name, p in pred.items()}
+        print(f"\n{cls} (n={rows.sum()}, {len(np.unique(u))} {folds}s)\n{'variant':40s} {'rmse_log':>8} {'±sd':>7} {'MAE':>6}"
+              f" {'R2':>6} {'Δ vs prev [95%]':>25} {'Δ vs new [95%]':>26}")
+        for name, p in pred.items():
+            rm = np.sqrt(((y - p) ** 2).mean(axis=1))
+            r2 = 1 - sq[name].mean() / y.var()
+            print(f"{name:40s} {rm.mean():8.4f} ±{rm.std(ddof=1) if len(rm) > 1 else 0:.4f}"
+                  f" {np.mean(np.abs(np.exp(p - y) - 1)) * 100:5.1f}% {r2:6.3f}"
+                  f" {fmt_delta(sq[name], sq[PREVIOUS], u)} {fmt_delta(sq[name], sq[SHIPPED], u)}")
+        r = y - pred[SHIPPED]
+        print(f"coverage of the 50% / 80% range (shipped model): {coverage(r, float(np.sqrt(np.mean(r ** 2))))}")
+        t = runs[0]
+        e = _estimates(t)
+        c = t.comps(e["final"], e["size_slope"])
+        ok = rows & np.isfinite(c)
+        g = grubbs(t.y[ok], e["final"][ok], c[ok])
+        mse = t.mse(e["final"])
+        mse_m2 = mse_m2 or mse  # the m2 class comes first
+        sigma, tau2 = fp.error_split(mse, mse_m2)
+        print(f"published: fair_sigma_log {sigma:.3f}, tau {np.sqrt(tau2):.3f} (DEAL_SHARE {fp.DEAL_SHARE});  Grubbs"
+              f" diagnostic: tau {g['tau']:.3f}, error sd model {g['model']:.3f} / comparables {g['comparables']:.3f},"
+              f" correlation of their errors {g['corr']:.2f}")
+        as_of(t, cls)
+        misses(t, pred[SHIPPED], rows)
+    print("\n* = the 95% interval excludes 0")
+
+
+def as_of(t: Task, cls: str) -> None:
+    """Learn from the ads first seen before a date, price the later ones."""
+    seen = pd.to_datetime(t.df["first_seen"], utc=True, errors="coerce", format="mixed")
+    for q in ASOF_QUANTILES:
+        cut = seen[t.train].quantile(q).ceil("D")
+        old = t.train & (seen < cut).to_numpy()
+        new = t.scored & (seen >= cut).to_numpy() & ~np.isin(t.groups, t.groups[old])
+        if old.sum() < 200 or new.sum() < 20 or (old & t.scored).sum() < 20:
+            print(f"as of {cut:%d %b}: too few rows ({old.sum()} before, {new.sum()} after)")
+            continue
+        past = replace(t, train=old, predict=old | new, scored=old & t.scored)
+        p, n = previous(past), spec_variant()(past)
+        sd = np.sqrt(past.mse(n))
+        r = (t.y - n)[new]
+        sq_p, sq_n = (t.y - p)[new] ** 2, r ** 2
+        print(f"as of {cut:%d %b}: {old.sum()} ads before, {new.sum()} scored after: previous {np.sqrt(sq_p.mean()):.4f},"
+              f" new {np.sqrt(sq_n.mean()):.4f}  {fmt_delta(sq_n, sq_p, t.groups[new])}  50/80% coverage"
+              f" {coverage(r, sd)}  mean ln(price/fair) {r.mean():+.3f}")
+
+
+def misses(t: Task, pred: np.ndarray, rows: np.ndarray) -> None:
+    """The five largest misses of the shipped model."""
+    d = t.df[rows].reset_index(drop=True)
+    fair = np.exp(pred.mean(axis=0))
+    dev = np.log(d["price"].to_numpy(float) / fair)
+    for i in np.argsort(-np.abs(dev))[:5]:
+        row = d.iloc[i]
+        print(f"  {dev[i]:+.2f}  price {row['price']:>10,.0f}  fair {fair[i]:>10,.0f}  rooms {row['rooms']}"
+              f"  m2 {row['living_space_m2']}  {str(row.get('portal'))[:9]:9s} {str(row.get('title'))[:60]}")
 
 
 def main() -> None:
@@ -190,11 +338,12 @@ def main() -> None:
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--offer", choices=["rent", "buy", "both"], default="both")
     ap.add_argument("--seeds", type=int, default=5, help="CV fold splits to average over")
+    ap.add_argument("--first-seed", type=int, default=fp.CV_SEED, help="the splits use this seed and the next ones")
+    ap.add_argument("--folds", choices=["flat", "project"], default="flat")
     args = ap.parse_args()
-    seeds = [CV_SEED + i for i in range(args.seeds)]
     for offer in (["rent", "buy"] if args.offer == "both" else [args.offer]):
         df, _ = load_frame(args.config, offer)
-        report(df, offer, seeds)
+        report(df, offer, [args.first_seed + i for i in range(args.seeds)], args.folds)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 // flatprice/geo.py: keep them in sync (tests/js/estimate.test.mjs pins the numbers).
 // Pure functions, no DOM.
 
-const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+import { isNum } from "./format.js";
 const EARTH_RADIUS_KM = 6371.0088;
 const LAKE_KX = Math.cos((46 * Math.PI) / 180) * 111.32; // geo.dist_lake_km scaling
 const LAKE_KY = 110.95;
@@ -96,39 +96,87 @@ export function yearBucket(y) {
 
 const clamp = (v, [lo, hi]) => Math.min(Math.max(v, lo), hi);
 const flag = (v) => (v ? 1 : 0);
+const or = (v, fill) => (isNum(v) ? v : fill);
+
+/** The 0/1 inputs of both models, except the year buckets (estimate._dummies). */
+function dummies(card, prop) {
+  const { floor, area } = prop;
+  const { areas, f_utilities_mean } = card.ctx;
+  const known = areas.includes(area) ? area : "other";
+  const x = {
+    furnished: flag(prop.is_furnished),
+    balcony: flag(prop.has_balcony),
+    parking: flag(prop.has_parking),
+    elevator: flag(prop.has_elevator),
+    terrace: flag(prop.terrace || prop.attic),
+    ground: flag(isNum(floor) && floor <= 0),
+    high: flag(prop.attic || (isNum(floor) && floor >= card.high_floor)),
+    utilities: f_utilities_mean,
+  };
+  for (const n of ["lake_view", "renovated", "garden", "luxury", "lakefront", "pool"]) x[n] = flag(prop[n]);
+  for (const a of areas) x[`area_${a}`] = flag(a === known);
+  return x;
+}
 
 /** x[name] for every regressor of class `cls` (estimate.regressors). */
 export function regressors(card, cls, prop) {
-  const { ctx, clip } = card;
-  const m2 = prop.living_space_m2;
-  const rooms = prop.rooms;
-  const x = { intercept: 1 };
-  if (cls === "high") {
-    x.log_m2 = Math.log(m2);
-    x.rooms = isNum(rooms) ? rooms : m2 * ctx.rooms_per_m2;
-  } else {
-    x.rooms = rooms;
-  }
-  x.dist_center_km = clamp(isNum(prop.dist_center_km) ? prop.dist_center_km : ctx.dist_fill, clip.dist_center_km);
-  x.log1p_dist_lake_km = Math.log1p(clamp(isNum(prop.dist_lake_km) ? prop.dist_lake_km : ctx.lake_fill, clip.dist_lake_km));
-  x.furnished = flag(prop.is_furnished);
-  x.balcony = flag(prop.has_balcony);
-  x.parking = flag(prop.has_parking);
-  x.elevator = flag(prop.has_elevator);
-  const floor = prop.floor;
-  x.lake_view = flag(prop.lake_view);
-  x.terrace = flag(prop.terrace || prop.attic);
-  x.renovated = flag(prop.renovated);
-  x.garden = flag(prop.garden);
-  x.ground = isNum(floor) && floor <= 0 ? 1 : 0;
-  x.high = prop.attic || (isNum(floor) && floor >= card.high_floor) ? 1 : 0;
-  x.utilities = ctx.f_utilities_mean;
+  const { ctx, clip, size } = card;
+  const x = { intercept: 1, ...dummies(card, prop) };
+  x.dist_center_km = clamp(or(prop.dist_center_km, ctx.dist_fill), clip.dist_center_km);
+  x.log1p_dist_lake_km = Math.log1p(clamp(or(prop.dist_lake_km, ctx.lake_fill), clip.dist_lake_km));
   const bucket = yearBucket(prop.year_built);
-  for (const b of card.year_buckets) x[`year_${b}`] = bucket === b ? 1 : 0;
-  const area = ctx.areas.includes(prop.area) ? prop.area : "other";
-  for (const a of ctx.areas) x[`area_${a}`] = a === area ? 1 : 0;
+  for (const b of card.year_buckets) x[`year_${b}`] = flag(bucket === b);
+  if (cls === "low") return { ...x, rooms: prop.rooms };
+  const m2 = prop.living_space_m2;
+  const rooms = prop.rooms || m2 * ctx.rooms_per_m2;
+  x.log_m2 = Math.log(m2 / size.ref);
+  x.log_rooms = Math.log(rooms);
+  x.studio = flag(rooms < size.studio_rooms);
+  for (const [name, knot] of Object.entries(size.knots)) x[name] = Math.max(Math.log(m2 / knot) * (name === "size_lt50" ? -1 : 1), 0);
+  for (const n of ["log1p_dist_lake_km", "lake_view"]) x[`log_m2:${n}`] = x.log_m2 * x[n];
   return x;
 }
+
+/** Inputs of the boosted trees (estimate.boost_inputs); NaN = unknown. */
+export function boostInputs(card, prop) {
+  const { ctx } = card;
+  const m2 = prop.living_space_m2;
+  const rooms = prop.rooms || m2 * ctx.rooms_per_m2;
+  return {
+    m2,
+    rooms,
+    m2_per_room: m2 / rooms,
+    latitude: or(prop.latitude, ctx.lat_fill),
+    longitude: or(prop.longitude, ctx.lon_fill),
+    dist_center_km: or(prop.dist_center_km, ctx.dist_fill),
+    dist_lake_km: or(prop.dist_lake_km, ctx.lake_fill),
+    floor: or(prop.floor, NaN),
+    year_built: or(prop.year_built, NaN),
+    ...dummies(card, prop),
+  };
+}
+
+/** Prediction of the packed trees (flatprice/analysis/boost.py) for the inputs `x`, in their order. */
+export function walkTrees(b, x) {
+  const inner = 2 ** b.depth - 1;
+  let sum = 0;
+  for (let t = 0; t * inner < b.feat.length; t++) {
+    let node = 0;
+    while (node < inner) {
+      const f = b.feat[t * inner + node];
+      // an unknown input (NaN) fails the comparison: left, like in Python
+      node = 2 * node + (x[f] > b.edges[f][b.cut[t * inner + node]] ? 2 : 1);
+    }
+    sum += b.leaf[t * (inner + 1) + node - inner];
+  }
+  return b.base + sum * b.unit;
+}
+
+const pick = (names, x) => {
+  const missing = names.filter((n) => !(n in x));
+  if (missing.length) throw new Error(`model regressors not built: ${missing.join(", ")}`);
+  return names.map((n) => x[n]);
+};
 
 function median(v) {
   const s = [...v].sort((a, b) => a - b);
@@ -136,8 +184,9 @@ function median(v) {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-/** [log estimate | null, comparables used (nearest first)] (estimate.comparables). */
-export function comparables(card, cls, prop, pool, sizeCoef) {
+/** [median log price for this flat's size | null, comparables used (nearest first)] (estimate.comparables). */
+export function comparables(card, cls, prop, pool) {
+  const slope = card.classes[cls].size_slope;
   const c = card.comps;
   const sc = c.scale;
   const high = cls === "high";
@@ -150,18 +199,20 @@ export function comparables(card, cls, prop, pool, sizeCoef) {
   const usable = (p) =>
     isNum(p.latitude) && isNum(p.longitude) && isNum(p.price) && p.price > 0 && (high ? isNum(p.living_space_m2) && p.living_space_m2 > 0 : isNum(p.rooms));
   const me = feats(prop.latitude, prop.longitude, prop.living_space_m2, prop.rooms);
-  const cand = [];
+  const cand = []; // [distance, position, listing]
   pool.forEach((p, i) => {
     if (!usable(p)) return;
     const f = feats(p.latitude, p.longitude, p.living_space_m2, p.rooms);
-    cand.push([Math.sqrt(f.reduce((s, v, j) => s + (v - me[j]) ** 2, 0)), i, p]);
+    const d = Math.sqrt(f.reduce((s, v, j) => s + (v - me[j]) ** 2, 0));
+    if (d <= c.max_dist) cand.push([d, i, p]);
   });
   cand.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const near = cand.slice(0, c.k).filter((t) => t[0] <= c.max_dist);
+  const exact = cand.filter(([, , p]) => !p.loc_approx); // not on a town's default pin
+  const near = (exact.length >= c.min_n ? exact : cand).slice(0, c.k);
   if (near.length < c.min_n) return [null, []];
   const size = (p) => (high ? Math.log(p.living_space_m2) : p.rooms);
   const mine = high ? Math.log(prop.living_space_m2) : prop.rooms;
-  const logs = near.map(([, , p]) => Math.log(p.price) + sizeCoef * (mine - size(p)));
+  const logs = near.map(([, , p]) => Math.log(p.price) + slope * (mine - size(p)));
   const used = near.map(([d, , p], i) => ({ key: p.key, price: p.price, dist: d, adjusted: Math.exp(logs[i]) }));
   return [median(logs), used];
 }
@@ -176,25 +227,17 @@ export function estimate(card, prop, pool = []) {
   else if (isNum(rooms) && rooms > 0 && card.classes.low) cls = "low";
   if (!cls) return null;
   const k = card.classes[cls];
-  const x = regressors(card, cls, prop);
-  const missing = k.names.filter((n) => !(n in x));
-  if (missing.length) throw new Error(`model regressors not built: ${missing.join(", ")}`);
-  const hedonic = k.names.reduce((s, n, i) => s + k.beta[i] * x[n], 0);
-  let log = hedonic;
+  const dot = pick(k.names, regressors(card, cls, prop)).reduce((s, x, i) => s + k.beta[i] * x, 0);
+  let log = dot;
   let method = "hedonic";
-  let sigma = k.sigma_hedonic;
-  let used = [];
-  if (k.blend_weight_hedonic != null && isNum(prop.latitude) && isNum(prop.longitude)) {
-    const sizeCoef = k.beta[k.names.indexOf(cls === "high" ? "log_m2" : "rooms")];
-    const [comps, near] = comparables(card, cls, prop, pool, sizeCoef);
-    if (comps != null) {
-      const w = k.blend_weight_hedonic;
-      log = w * hedonic + (1 - w) * comps;
-      method = "blend";
-      sigma = k.sigma_blend;
-      used = near;
-    }
+  if (k.boost) {
+    const w = k.boost.weight;
+    log = (1 - w) * dot + w * walkTrees(k.boost, pick(k.boost.names, boostInputs(card, prop)));
+    method = "hedonic+trees";
   }
+  const located = isNum(prop.latitude) && isNum(prop.longitude);
+  const [compsLog, used] = located ? comparables(card, cls, prop, pool) : [null, []];
+  const sigma = k.sigma;
   const sPred = Math.sqrt(sigma ** 2 + k.tau2);
   const fair = Math.exp(log);
   const z50 = card.z["50"];
@@ -204,14 +247,15 @@ export function estimate(card, prop, pool = []) {
     method,
     fair,
     log,
-    hedonic: Math.exp(hedonic),
+    hedonic: Math.exp(dot),
     sigma,
     tau2: k.tau2,
     sigma_pred: sPred,
     model_range: [fair * Math.exp(-sigma), fair * Math.exp(sigma)],
     range50: [Math.exp(log - z50 * sPred), Math.exp(log + z50 * sPred)],
     range80: [Math.exp(log - z80 * sPred), Math.exp(log + z80 * sPred)],
-    comps: used,
+    comps: used, // shown next to the estimate, not part of it
+    comps_price: compsLog == null ? null : Math.exp(compsLog),
   };
   if (isNum(m2) && m2 > 0) out.per_m2 = fair / m2;
   return out;

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ticino Flat Deals</title>
-  <meta name="description" content="Flats for rent and for sale in Ticino scored by value, municipal tax and time on market.">
+  <meta name="description" content="Flats for rent and for sale in Ticino compared with the fair price of similar flats: which are good deals, why, and what to check first.">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b7a55'/%3E%3Cpath d='M8 16 16 9l8 7v8h-5v-5h-6v5H8z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -45,7 +45,7 @@
     <dl class="stats" id="stats" aria-live="polite">
       <div class="stat stat-minor"><dt>Listings shown</dt><dd id="st-count">–</dd></div>
       <div class="stat stat-great"><dt>Great deals</dt><dd id="st-great">–</dd></div>
-      <div class="stat"><dt>Best saving</dt><dd id="st-best">–</dd></div>
+      <div class="stat stat-few"><dt>With few open questions</dt><dd id="st-few">–</dd></div>
       <div class="stat stat-minor"><dt>Median CHF/m²</dt><dd id="st-m2">–</dd></div>
     </dl>
     <button type="button" class="icon-btn lang-btn" id="lang">IT</button>
@@ -136,6 +136,7 @@
               <h3>Show</h3>
               <div class="switches">
                 <label class="switch"><input type="checkbox" name="hide_suspicious" checked><span class="track" aria-hidden="true"></span>Hide suspicious listings</label>
+                <label class="switch" title="Listings with at most one thing left to check"><input type="checkbox" name="few_checks"><span class="track" aria-hidden="true"></span>Few open questions only</label>
                 <label class="switch"><input type="checkbox" name="in_view"><span class="track" aria-hidden="true"></span>Only what the map shows</label>
                 <label class="switch"><input type="checkbox" name="show_munis" checked><span class="track" aria-hidden="true"></span>Tax layer on map</label>
               </div>
@@ -181,6 +182,7 @@
           <label class="buy-only" title="Share of the extra price paid for the lower tax that you get back when selling">Premium recovered on resale (%) <input type="number" name="be_resale" min="0" max="100" step="5" inputmode="numeric"></label>
           <p class="hint wide" id="tax-note"></p>
           <label class="slider">Value <input type="range" name="w_value" min="0" max="1" step="0.05"><output></output></label>
+          <label class="slider" title="Listings with fewer open questions rank higher">Evidence <input type="range" name="w_evidence" min="0" max="1" step="0.05"><output></output></label>
           <label class="slider">Tax <input type="range" name="w_tax" min="0" max="1" step="0.05"><output></output></label>
           <label class="slider">Price drop <input type="range" name="w_price_drop" min="0" max="1" step="0.05"><output></output></label>
           <label class="slider">Market time <input type="range" name="w_market_time" min="0" max="1" step="0.05"><output></output></label>
@@ -196,7 +198,7 @@
 
       <div class="table-head">
         <span id="count" aria-live="polite"></span>
-        <span class="hint" id="deal-note">Deal = effective rent (rent + your tax Δ) vs model fair rent</span>
+        <span class="hint" id="deal-note">Deal = rent vs the fair rent we estimate; your tax is shown apart</span>
       </div>
       <div class="table-wrap" id="table-wrap">
         <table id="table">
