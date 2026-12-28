@@ -123,17 +123,36 @@ def test_identical_ads_with_a_generic_title_are_one_flat():
                      "price": 2100.0}) == [["1"], ["2"]]
 
 
-@pytest.mark.parametrize("old, new, drop", [
-    ({"rent": 1400}, {"rent": 1200}, 0.0),  # as likely the charges left out
-    ({"rent": 1400, "price_net": 1200}, {"rent": 1200}, 0.0),  # certainly
-    ({"rent": 1400, "price_net": 1250}, {"rent": 1300, "price_net": 1150}, 100 / 14),
-    ({"rent": 1400, "price_net": 1400}, {"rent": 1300, "price_net": 1300}, 100 / 14),
+@pytest.mark.parametrize("old, new, drop, first", [
+    ({"rent": 1400}, {"rent": 1200}, 0.0, 1200),  # as likely the charges left out
+    ({"rent": 1400, "price_net": 1200}, {"rent": 1200}, 0.0, 1400),  # certainly: the same rent
+    ({"rent": 1400, "price_net": 1250}, {"rent": 1300, "price_net": 1150}, 100 / 14, 1400),
+    ({"rent": 1400, "price_net": 1400}, {"rent": 1300, "price_net": 1300}, 100 / 14, 1400),
 ])
-def test_relist_prices_are_compared_on_one_basis(old, new, drop):
+def test_relist_prices_are_compared_on_one_basis(old, new, drop, first):
     c = annotate(frame(ad("1", 1, 8, **old), ad("2", 10, 30, **new))).iloc[1]
     assert c["n_relists"] == 1 and c["first_seen"] == day(1)
     assert c["price_drop_pct"] == pytest.approx(drop)
-    assert c["first_price"] == (old["rent"] if drop else new["rent"])
+    assert c["first_price"] == first
+
+
+def test_a_net_rent_takes_the_gross_one_of_a_delisted_ad():
+    new = annotate(frame(ad("1", 1, 8, rent=1400, price_net=1200), ad("2", 10, 30, rent=1200))).iloc[1]
+    assert (new["price"], new["price_net"], new["data_corrected"]) == (1400, 1200, "gross_from_twin")
+    # a rent that is not that ad's net rent is the ad's own
+    other = annotate(frame(ad("1", 1, 8, rent=1400, price_net=1200), ad("2", 10, 30, rent=1300))).iloc[1]
+    assert other["price"] == 1300 and np.isnan(other["price_net"])
+
+
+def test_one_sale_under_two_titles_is_one_flat_when_an_ad_has_no_address():
+    a = ad("1", 1, 30, rent=2_088_000, m2=152.0, offer_type="buy", title="Residenza al Sole, terzo piano")
+    b = ad("2", 1, 30, rent=2_088_000, m2=152.0, offer_type="buy", title="Elegante attico in posizione unica",
+           street=None, lat=46.007)
+    same = lambda *rows: annotate(frame(*rows))["flat_id"].nunique() == 1  # noqa: E731
+    assert same(a, b)
+    assert not same(a, {**b, "price": 2_080_000})
+    assert not same({**a, "floor": 1}, {**b, "floor": 4})
+    assert not same(*({**r, "offer_type": "rent"} for r in (a, b)))  # rents are too alike for this
 
 
 def test_sale_prices_are_always_comparable():
@@ -155,7 +174,9 @@ def test_prepare_ships_the_new_columns():
     assert n == 3 and df.index.tolist() == ["2", "3"]
     assert df["price_basis"].tolist() == ["split", "unknown"]
     assert df["n_relists"].tolist() == [1, 0]  # judged on the delisted ad too
-    assert df["place_conflict"].tolist() == [None, "Massagno"]
+    # "Via Pico" was matched in Lugano: the flat goes to the town its title names
+    assert df["municipality"].tolist() == ["Lugano", "Massagno"]
+    assert df["place_conflict"].tolist() == [None, None] and df["loc_approx"].tolist() == [True, True]
     assert {"flat_id", "loc_approx", "rooms_conflict"} <= set(df.columns)
 
 

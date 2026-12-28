@@ -55,7 +55,7 @@ RENT = OfferProfile(
     scam_max_price=1_200.0,
     tax_in_price=True,
     data_file="data.json",
-    default_weights={"value": 0.70, "evidence": 0.30, "tax": 0.0, "price_drop": 0.0, "market_time": 0.0},
+    default_weights={"value": 0.90, "evidence": 0.10, "tax": 0.0, "price_drop": 0.0, "market_time": 0.0},
     room_rate_min=100.0,
 )
 
@@ -68,7 +68,7 @@ BUY = OfferProfile(
     tax_in_price=False,
     data_file="data_buy.json",
     # yield: gross yield (estimated rent from the rent model x 12 / price)
-    default_weights={"value": 0.70, "evidence": 0.30, "tax": 0.0, "price_drop": 0.0, "market_time": 0.0,
+    default_weights={"value": 0.90, "evidence": 0.10, "tax": 0.0, "price_drop": 0.0, "market_time": 0.0,
                      "yield": 0.0},
     room_rate_min=15_000.0,
 )

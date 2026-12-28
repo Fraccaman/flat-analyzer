@@ -42,22 +42,24 @@ def test_schema():
 
 
 # Reference values from the official ESTV calculator (swisstaxcalculator.estv.admin.ch,
-# API_calculateSimpleTaxes, tax year 2026, taxable income/wealth, no church tax).
+# API_calculateSimpleTaxes, tax year 2026, taxable income/wealth, no church tax), except where
+# its data is wrong (see "notes" in ti_2026.json): Lugano (5192) at 80% instead of 77%, and the
+# single tariff between 58'200 and 73'000 from LT art. 35 (60'000 and 66'000 below).
 # (filing, bfs, income, wealth, federal, cantonal_income, communal_income, cantonal_wealth, communal_wealth)
 ESTV_2026 = [
-    ("single", 5192, 120_000, 500_000, 4249, 11321, 8717, 910, 701),
-    ("married", 5192, 120_000, 500_000, 2929, 9050, 6969, 910, 701),
+    ("single", 5192, 120_000, 500_000, 4249, 11321, 9057, 910, 728),
+    ("married", 5192, 120_000, 500_000, 2929, 9050, 7240, 910, 728),
     ("single", 5210, 120_000, 500_000, 4249, 11321, 6566, 910, 528),
     ("married", 5210, 120_000, 500_000, 2929, 9050, 5249, 910, 528),
-    ("single", 5192, 1_000_000, 150_000, 115000, 133590, 102864, 0, 0),
-    ("single", 5192, 500_000, 199_000, 52503, 63590, 48964, 0, 0),
-    ("married", 5192, 1_000_000, 3_000_000, 115000, 134493, 103559, 7500, 5775),
-    ("married", 5192, 50_000, 100_000, 203, 1364, 1050, 0, 0),
-    ("single", 5192, 60_000, 0, 671, 3980, 3065, 0, 0),
+    ("single", 5192, 1_000_000, 150_000, 115000, 133590, 106872, 0, 0),
+    ("single", 5192, 500_000, 199_000, 52503, 63590, 50872, 0, 0),
+    ("married", 5192, 1_000_000, 3_000_000, 115000, 134493, 107594, 7500, 6000),
+    ("married", 5192, 50_000, 100_000, 203, 1364, 1091, 0, 0),
+    ("single", 5192, 60_000, 0, 671, 4051, 3241, 0, 0),
     ("single", 5192, 55_800, 0, 554, 3575, None, 0, 0),
-    ("single", 5192, 66_000, 0, 850, 4688, None, 0, 0),
+    ("single", 5192, 66_000, 0, 850, 4759, None, 0, 0),
     ("married", 5192, 500_000, 0, 50880, 62794, None, 0, 0),
-    ("married", 5192, 80_000, 200_000, 965, 4157, 3201, 200, 154),
+    ("married", 5192, 80_000, 200_000, 965, 4157, 3326, 200, 160),
     ("single", 5002, 200_000, 1_000_000, 12903, 21785, 20260, 2310, 2148),
     ("married", 5002, 150_000, 400_000, 5408, 12754, 11862, 660, 614),
 ]
@@ -77,13 +79,26 @@ def test_matches_estv_calculator(filing, bfs, inc, wealth, fed, ci, cc, cw, ccw)
     assert t["communal_wealth"] == pytest.approx(ccw, abs=1.01)
 
 
+def test_single_tariff_follows_the_law():
+    # LT art. 35: 3'838.85 at 58'200 and 5'597.05 at 73'100, 11.8% in between
+    br = engine.load_canton("TI")["income"]["single"]
+    assert progressive(58_200, br) == pytest.approx(3838.85, abs=0.05)
+    assert progressive(73_100, br) == pytest.approx(5597.05, abs=0.05)
+    assert progressive(60_000, br) == pytest.approx(3838.85 + 1_800 * 0.118, abs=0.05)
+
+
+def test_personal_tax_is_due_from_each_adult():
+    single, married = (annual_tax(TaxProfile("TI", f, 100_000, 0), 5192)["personal"] for f in ("single", "married"))
+    assert (single, married) == (40, 80)  # LT art. 290
+
+
 def test_annual_tax_keys_and_total():
     t = annual_tax(TaxProfile("TI", "single", 120_000, 200_000), 5192)
     for k in ("federal", "cantonal_income", "communal_income", "cantonal_wealth", "communal_wealth", "total", "multiplier"):
         assert k in t
     parts = sum(t[k] for k in ("federal", "cantonal_income", "communal_income", "cantonal_wealth", "communal_wealth"))
     assert t["total"] == pytest.approx(parts + t.get("personal", 0))
-    assert t["multiplier"] == pytest.approx(0.77)
+    assert t["multiplier"] == pytest.approx(0.80)
 
 
 def test_paradiso_cheaper_than_lugano():
@@ -91,7 +106,7 @@ def test_paradiso_cheaper_than_lugano():
     assert annual_tax(p, 5210)["total"] < annual_tax(p, 5192)["total"]
     d = tax_delta_month(p, 5210, 5192)
     assert d < 0
-    # 19 points of multiplier on ~11.5k base tax -> ~180 CHF/month
+    # 22 points of multiplier on ~11.5k base tax -> ~210 CHF/month
     assert -260 < d < -120
     assert tax_delta_month(p, 5192, 5192) == 0
 

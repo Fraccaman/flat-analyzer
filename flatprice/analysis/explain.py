@@ -21,6 +21,7 @@ Checks (CHECKS, in this order)
                      and it may be the net rent
   loc_approx         the map point is a town / postcode centre, not the address
   place_conflict     the ad names another municipality than the assigned one
+  place_remote       in Val Colla: too few ads there, so it is priced like nearer villages
   no_size            living space missing
   rooms_conflict     stated rooms and title differ
   size_dependent     cheap (z <= -Z_GOOD), but the estimate that ignores the stated
@@ -71,8 +72,8 @@ RELISTED_MIN = 3
 FEW_CHECKS = 1  # "few open questions" (mirrored in web/deal.js)
 
 CHECKS = (
-    "costs_unclear", "loc_approx", "place_conflict", "no_size", "rooms_conflict", "size_dependent",
-    "wording_dependent", "comps_spread", "methods_disagree", "unusual", "building_low", "too_cheap", "takeover",
+    "costs_unclear", "loc_approx", "place_conflict", "place_remote", "no_size", "rooms_conflict",
+    "size_dependent", "wording_dependent", "comps_spread", "methods_disagree", "unusual", "building_low", "too_cheap", "takeover",
     "investment", "needs_work", "relisted",
 )
 PROS = ("both_below", "below_building", "price_cut", "costs_known", "exact_address")
@@ -158,6 +159,7 @@ def explain(df: pd.DataFrame, offer_type: str, reference: pd.Series) -> tuple[pd
     checks = {
         "loc_approx": _is(df, "loc_approx", True),
         "place_conflict": _lower(df, "place_conflict").str.strip() != "",
+        "place_remote": _is(df, "place_remote", True),
         "no_size": size.isna() & ("living_space_m2" in df.columns),
         "rooms_conflict": _is(df, "rooms_conflict", True),
         "size_dependent": cheap & (numeric(df, "fair_price_no_size") < high),

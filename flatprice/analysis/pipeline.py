@@ -139,11 +139,13 @@ def _prepare(frame: pd.DataFrame, active_only: bool, offer_type: str) -> tuple[p
     df["price_basis"] = None if profile(offer_type).is_buy else np.where(
         df["price_net"].notna() & (df["price"] > df["price_net"]), "split", "unknown")
     df = geo.assign_municipality(df)
+    df["place_conflict"] = geo.place_conflict(df)
+    if "loc_approx" in df.columns:
+        df = geo.relocate_misplaced(df)
     df = geo.assign_area(df)
     for c in ["municipality_bfs", "municipality", "area", "dist_center_km"]:
         if c not in df.columns:
             df[c] = np.nan
-    df["place_conflict"] = geo.place_conflict(df)
     return df, dedup_info, n_input
 
 

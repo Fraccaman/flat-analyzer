@@ -18,13 +18,13 @@ export default {
   "Biggest saving (CHF)": "Risparmio maggiore (CHF)",
   "Lowest rent": "Affitto più basso",
   "Lowest price": "Prezzo più basso",
-  "verdict|Great deal": "Ottimo affare",
-  "verdict|Good deal": "Buon affare",
+  "verdict|Very low price": "Prezzo molto basso",
+  "verdict|Low price": "Prezzo basso",
   "verdict|Fair price": "Prezzo in linea",
   "verdict|Pricey": "Caro",
   "verdict|Overpriced": "Troppo caro",
-  "verdict|Great": "Ottimo",
-  "verdict|Good": "Buono",
+  "verdict|Very low": "Molto basso",
+  "verdict|Low": "Basso",
   "verdict|Fair": "In linea",
   "verdict|Over": "Troppo caro",
   "Takeover": "Subentro",
@@ -94,8 +94,8 @@ export default {
   "< 1 km": "< 1 km",
   "2 – 4 km": "2 – 4 km",
   "4 km +": "4 km +",
-  "Deal = rent vs the fair rent we estimate; your tax is shown apart":
-    "Affare = affitto rispetto all'affitto equo stimato; le tue imposte sono a parte",
+  "Verdict = rent vs the fair rent we estimate: a low rent, not a proven bargain. Your tax is shown apart":
+    "Giudizio = affitto rispetto all'affitto equo stimato: un affitto basso, non un affare sicuro. Le tue imposte sono a parte",
   "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Effective rent = rent + tax Δ. Verdicts and savings compare the rent alone with the fair rent; tax counts in the score only if you raise the Tax weight.":
     "Δ imposte = le tue imposte annue su reddito e sostanza in quel comune meno quelle nel comune di riferimento, al mese. Affitto effettivo = affitto + Δ imposte. Giudizi e risparmi confrontano solo l'affitto con l'affitto equo; le imposte contano nel punteggio solo se alzi il peso Imposte.",
   "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Verdicts and savings compare the price alone with the fair price; tax counts in the score only if you raise the Tax weight. Owner-specific taxes (imputed rent, mortgage interest, property tax) are not modelled.":
@@ -122,14 +122,14 @@ export default {
   "likely extra, of a CHF {gap} gap": "probabilmente in più, su CHF {gap} di differenza",
   "Gross monthly rent; the fair rent we estimate below": "Affitto mensile lordo; sotto, l'affitto equo stimato",
   "Asking price; the fair price we estimate below": "Prezzo richiesto; sotto, il prezzo equo stimato",
-  "Great deals with at most {n} open question: the first ones to look at. Regular flats only":
-    "Ottimi affari con al massimo {n} punto da chiarire: i primi da guardare. Solo appartamenti normali",
+  "Very low prices with at most {n} open question: the first ones to look at. Regular flats only":
+    "Prezzi molto bassi con al massimo {n} punto da chiarire: i primi da guardare. Solo appartamenti normali",
   "Verdict: the rent against what flats like it usually ask · bigger dot = bigger saving":
     "Giudizio: l'affitto rispetto a quello di appartamenti simili · punto più grande = risparmio maggiore",
   "Verdict: the price against what flats like it usually ask · bigger dot = bigger saving":
     "Giudizio: il prezzo rispetto a quello di appartamenti simili · punto più grande = risparmio maggiore",
-  "Deal = price vs the fair price we estimate · yield = estimated rent × 12 / price":
-    "Affare = prezzo rispetto al prezzo equo stimato · rendimento = affitto stimato × 12 / prezzo",
+  "Verdict = price vs the fair price we estimate: a low price, not a proven bargain · yield = estimated rent including utilities × 12 / price":
+    "Giudizio = prezzo rispetto al prezzo equo stimato: un prezzo basso, non un affare sicuro · rendimento = affitto stimato spese incluse × 12 / prezzo",
   "Lease takeover (subentro): the current tenant looks for a successor. Compared with regular flats, but not used to build the estimate.":
     "Subentro nel contratto: l'inquilino attuale cerca chi gli subentri. Confrontato con gli appartamenti normali, ma non usato per la stima.",
   "Temporary or short stay, usually priced differently from a normal lease.":

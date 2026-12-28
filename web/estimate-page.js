@@ -300,7 +300,7 @@ function renderResult({ d, est, prop, rent }, offer) {
   if (!state.place) notes.push(t("Place the flat on the map: location is one of the biggest price factors."));
   else if (!state.place.muni) notes.push(t("This location is outside the municipalities the model was fitted on: treat the estimate with caution."));
   const yieldHtml = rent
-    ? `<p class="est-note">${t("It would rent for about <b>{rent}/mo</b> (range {lo}–{hi}), a gross yield of <b>{y}%</b>.", {
+    ? `<p class="est-note">${t("It would rent for about <b>{rent}/mo</b> including utilities (range {lo}–{hi}), a gross yield of <b>{y}%</b>. Without utilities the yield is about one eighth lower.", {
         rent: money(rent.fair, "rent"),
         lo: money(rent.range50[0], "rent"),
         hi: money(rent.range50[1], "rent"),

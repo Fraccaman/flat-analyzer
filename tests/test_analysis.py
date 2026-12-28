@@ -4,7 +4,7 @@ import json
 import math
 import sys
 import types
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -115,7 +115,7 @@ def test_one_new_ad_barely_moves_the_other_estimates():
     more = pd.concat([synthetic(200, seed=9)[9:10].assign(key="homegate:new", flat_id="homegate:new"), d], ignore_index=True)
     for frame in (d, more):
         frame["offer_type"] = "buy"  # with boosted trees
-    assert (fp.prepare(more)[3][1:] == fp.prepare(d)[3]).all()
+    assert (fp.prepare(more)[3][:, 1:] == fp.prepare(d)[3]).all()
     move = np.log(fit_fair_price(more)[0]["fair_price"].to_numpy()[1:] / fit_fair_price(d)[0]["fair_price"].to_numpy())
     assert np.median(np.abs(move)) < 0.01
 
@@ -193,7 +193,7 @@ def test_exact_addresses_get_exact_comparables():
 def test_uncertainty_splits_the_cv_error():
     d = synthetic(300)
     d.loc[250:, "living_space_m2"] = np.nan
-    df, info = fit_fair_price(d)
+    df, info = fit_fair_price(d, spec=replace(fp.spec_for("rent"), row_margin=False))
     hi, lo = df[df["model_confidence"] == "high"], df[df["model_confidence"] == "low"]
     for rows, key in ((hi, "high"), (lo, "fallback")):
         r = np.log(rows["price"] / rows["fair_price"])
@@ -203,6 +203,66 @@ def test_uncertainty_splits_the_cv_error():
     assert tau2 == pytest.approx(fp.DEAL_SHARE * info["high"]["rmse_log"] ** 2) and info["fallback"]["tau2"] == tau2
     assert hi["fair_sigma_log"].iloc[0] ** 2 + tau2 == pytest.approx(hi["price_sigma_log"].iloc[0] ** 2)
     assert (lo["fair_sigma_log"] > hi["fair_sigma_log"].max()).all()
+
+
+def test_out_of_fold_estimates_are_averaged_over_the_splits():
+    d = synthetic(200)
+    df, ctx, _, folds = fp.prepare(d)
+    assert folds.shape == (fp.CV_SPLITS, 200) and len({tuple(f) for f in folds}) == fp.CV_SPLITS
+    everything = np.ones(200, bool)
+    fit = lambda f: fp.class_estimates(df, ctx, everything, everything, True, fp.spec_for("rent"), f)["final"]  # noqa: E731
+    assert fit(folds) == pytest.approx(np.mean([fit(f[None]) for f in folds], axis=0))
+
+
+def test_margin_follows_the_price_and_the_utilities():
+    rng = np.random.default_rng(0)
+    fair, unstated = rng.normal(7.5, 0.4, 3000), rng.random(3000) < 0.5
+    sd = np.exp(0.5 * (0.8 * (fair - 7.5) + 0.4 * unstated))
+    m = fp.fit_margin(fair, unstated, (sd * rng.normal(size=3000)) ** 2)
+    assert m["fair"] == pytest.approx(0.8, abs=0.15) and m["unstated"] == pytest.approx(0.4, abs=0.12)
+    assert np.abs(np.log(fp.margin(m, fair, unstated) / np.clip(sd, *fp.MARGIN_CLIP))).max() < 0.15
+    assert fp.margin(m, 20.0, 1.0) == fp.MARGIN_CLIP[1]  # never far beyond what the listings show
+
+
+def test_rentals_get_their_own_error_and_sales_one_per_class():
+    d = synthetic(300)
+    rent, info = fit_fair_price(d)
+    assert info["margin"] and rent["price_sigma_log"].nunique() > 100
+    # what a listing errs more than usual counts as error, not as a larger deal
+    tau2 = rent["price_sigma_log"] ** 2 - rent["fair_sigma_log"] ** 2
+    assert (tau2 <= fp.DEAL_SHARE * info["high"]["rmse_log"] ** 2 + 1e-12).all()
+    sale, info = fit_fair_price(d.assign(offer_type="buy"))
+    assert info["margin"] is None and sale["price_sigma_log"].nunique() == 1
+
+
+def test_a_flat_at_an_unknown_place_is_never_great():
+    f = pd.DataFrame({"price": [1000.0, 1000.0, 1900.0, 1000.0], "fair_price": 2000.0, "fair_sigma_log": 0.17,
+                      "price_sigma_log": 0.24, "place_unknown": [False, True, True, False],
+                      "place_remote": [False, False, False, True]})
+    assert deal_fields(f, 0.03)["verdict"].tolist() == ["great", "good", "fair", "good"]
+
+
+def test_place_is_unknown_without_address_and_quarter():
+    d = synthetic(200)
+    d["area"], d["loc_approx"], d["title"] = "Centro", False, "Appartamento"
+    d.loc[:2, "loc_approx"] = True
+    d.loc[1, "title"] = "Appartamento a Loreto"
+    d.loc[2, "street"] = "via strada di piandera 19"
+    out = fp.model_places(fp._ensure_cols(d))
+    assert out["place_unknown"].tolist()[:4] == [True, False, False, False]
+
+
+def test_val_colla_is_remote_by_name_or_by_point():
+    d = synthetic(200)
+    d["area"], d["loc_approx"], d["title"], d["dist_center_km"] = "Pregassona", False, "Appartamento", 2.0
+    d.loc[:1, "loc_approx"] = True
+    d.loc[0, "street"] = "via strada di piandera 19"
+    d.loc[1, "title"] = "Appartamento a Cadro"
+    d.loc[2, "dist_center_km"] = 11.4
+    d.loc[3, ["dist_center_km", "area"]] = [11.4, "Mendrisio"]  # another municipality
+    out = fp.model_places(fp._ensure_cols(d))
+    assert out["place_remote"].tolist()[:5] == [True, False, True, False, False]
+    assert not out["place_unknown"].any()
 
 
 def test_estimate_without_the_stated_size():
@@ -555,7 +615,7 @@ def fake_modules(monkeypatch):
     geo.assign_area = assign_area
     from flatprice import geo as real_geo
     for name in ("LUGANO_CENTER", "LUGANO_BFS", "LUGANO_QUARTERS",  # used by the estimate model card
-                 "approximate_points", "place_conflict"):
+                 "approximate_points", "place_conflict", "relocate_misplaced"):
         setattr(geo, name, getattr(real_geo, name))
 
     engine = types.ModuleType("flatprice.tax.engine")
@@ -645,6 +705,16 @@ def test_clean_drops_room_count_implausible_for_price():
     ("Appartamento con 2 camere in centro", "regular"),
     ("Wohnung, unbefristet", "regular"),
     ("Wohnung befristet", "short_term"),
+    ("Si affitta monolocale per 2 mesi", "short_term"),
+    ("4,5 ammobiliato massimo 10mesi", "short_term"),
+    ("Monolocale arredato a Paradiso minimo 1 mese", "short_term"),
+    ("Flexible Apartment from 1 Month", "short_term"),
+    ("3 Zi-Wohnung möbliert, temporär", "short_term"),
+    ("Subaffitto appartamento a Gandria", "short_term"),
+    ("Appartamento 3.5 a 2 minuti dal lago", "regular"),
+    ("2.5 locali, primo mese gratis", "regular"),
+    ("Subentrante ufficio Via Peri 9a", "not_flat"),
+    ("Cabina professionale in subaffitto", "not_flat"),
 ])
 def test_listing_kind_rental_titles(title, kind):
     assert listing_kind(pd.DataFrame({"title": [title], "offer_type": ["rent"]})).tolist() == [kind]

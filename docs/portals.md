@@ -32,7 +32,8 @@ One flat is often on several portals (Flatfox syndicates many homegate ads). `fl
 
 - a listing's `alt_ids` names another stored listing (Flatfox's `smg_id` is the homegate id),
 - for cross-portal pairs without ids: they are less than 40 m apart, have the same rooms, m² within ±5% (or both missing) and gross rent within ±3%, or
-- at any distance (portals use different fallback points): same rooms, m² and price, plus the same distinctive title or numbered street, and each ad has only one such partner.
+- at any distance (portals use different fallback points): same rooms, m² and price, plus the same distinctive title or numbered street, and each ad has only one such partner, or
+- also within one portal: the ads were recognised as the same flat (`flatprice/analysis/identity.py`) and have the same price, rooms and m², no conflicting floor, and the same floor, title or street.
 
 In the price comparison, one copy's rent may also match the other's *net* rent: some portals show the net rent as the only figure. The kept row then takes gross and net from the copy that states both.
 

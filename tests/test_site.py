@@ -174,8 +174,8 @@ def test_flat_pages(tmp_path):
     build_site(df, None, Config(), tmp_path / "unscored")
     assert _flat_page(tmp_path / "unscored" / "flat" / "rent" / "homegate-1.html")[1]["comps"] == []
     assert '<meta property="og:title" content="2.5 rooms, 50 m² · CHF 1&#x27;500/mo">' in page
-    assert "Great deal: estimated fair rent CHF 1&#x27;900/mo. Nice &lt;/script&gt;" in page
+    assert "Very low price: estimated fair rent CHF 1&#x27;900/mo. Nice &lt;/script&gt;" in page
     assert '<meta property="og:image" content="https://img/1.jpg">' in page
 
     assert "og:image" not in (folder / "homegate-2.html").read_text()
-    assert "Great deal" not in re.sub(r"<script.*?</script>", "", (folder / "flatfox-x.html").read_text(), flags=re.S)  # suspicious
+    assert "Very low price" not in re.sub(r"<script.*?</script>", "", (folder / "flatfox-x.html").read_text(), flags=re.S)  # suspicious

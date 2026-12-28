@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ticino Flat Deals</title>
-  <meta name="description" content="Flats for rent and for sale in Ticino compared with the fair price of similar flats: which are good deals, why, and what to check first.">
+  <meta name="description" content="Flats for rent and for sale in Ticino compared with the fair price of similar flats: which ask little for what they are, why, and what to check first.">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b7a55'/%3E%3Cpath d='M8 16 16 9l8 7v8h-5v-5h-6v5H8z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -44,7 +44,7 @@
     </nav>
     <dl class="stats" id="stats" aria-live="polite">
       <div class="stat stat-minor"><dt>Listings shown</dt><dd id="st-count">–</dd></div>
-      <div class="stat stat-great"><dt>Great deals</dt><dd id="st-great">–</dd></div>
+      <div class="stat stat-great"><dt>Very low prices</dt><dd id="st-great">–</dd></div>
       <div class="stat stat-few"><dt>With few open questions</dt><dd id="st-few">–</dd></div>
       <div class="stat stat-minor"><dt>Median CHF/m²</dt><dd id="st-m2">–</dd></div>
     </dl>
@@ -83,10 +83,10 @@
         </div>
 
         <fieldset class="seg verdict-seg" id="verdict-seg">
-          <legend class="sr-only">Deal verdict</legend>
+          <legend class="sr-only">Price verdict</legend>
           <label><input type="radio" name="verdict_min" value="" checked><span>All <i data-n=""></i></span></label>
-          <label class="seg-great"><input type="radio" name="verdict_min" value="great"><span><b class="dot"></b>Great <i data-n="great"></i></span></label>
-          <label class="seg-good"><input type="radio" name="verdict_min" value="good"><span><b class="dot"></b>Good+ <i data-n="good"></i></span></label>
+          <label class="seg-great"><input type="radio" name="verdict_min" value="great"><span><b class="dot"></b>Very low <i data-n="great"></i></span></label>
+          <label class="seg-good"><input type="radio" name="verdict_min" value="good"><span><b class="dot"></b>Low+ <i data-n="good"></i></span></label>
           <label class="seg-fair"><input type="radio" name="verdict_min" value="fair"><span><b class="dot"></b>Fair+ <i data-n="fair"></i></span></label>
           <label class="seg-pricey"><input type="radio" name="verdict_min" value="pricey" title="Everything except overpriced"><span>No overpriced <i data-n="pricey"></i></span></label>
         </fieldset>
@@ -186,7 +186,7 @@
           <label class="slider">Tax <input type="range" name="w_tax" min="0" max="1" step="0.05"><output></output></label>
           <label class="slider">Price drop <input type="range" name="w_price_drop" min="0" max="1" step="0.05"><output></output></label>
           <label class="slider">Market time <input type="range" name="w_market_time" min="0" max="1" step="0.05"><output></output></label>
-          <label class="slider buy-only" title="Gross yield: estimated rent (from the rent model) × 12 / price">Yield <input type="range" name="w_yield" min="0" max="1" step="0.05"><output></output></label>
+          <label class="slider buy-only" title="Gross yield: estimated rent including utilities (from the rent model) × 12 / price. Without utilities it is about one eighth lower">Yield <input type="range" name="w_yield" min="0" max="1" step="0.05"><output></output></label>
           <div class="wide row">
             <button type="button" id="reset-settings">Reset to defaults</button>
             <button type="button" id="share">Copy share link</button>
@@ -198,7 +198,7 @@
 
       <div class="table-head">
         <span id="count" aria-live="polite"></span>
-        <span class="hint" id="deal-note">Deal = rent vs the fair rent we estimate; your tax is shown apart</span>
+        <span class="hint" id="deal-note">Verdict = rent vs the fair rent we estimate: a low rent, not a proven bargain. Your tax is shown apart</span>
       </div>
       <div class="table-wrap" id="table-wrap">
         <table id="table">

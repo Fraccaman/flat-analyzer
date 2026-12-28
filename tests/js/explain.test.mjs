@@ -55,6 +55,9 @@ test("every listing kind Python can give has a label and an explanation", () => 
 test("sentences carry the listing's own numbers", () => {
   const one = (code, o) => checkTexts(flat({ checks: [code], ...o }))[0];
   assert.equal(one("size_dependent"), "Without the stated 120 m², the estimate is CHF 1'600: check the size.");
+  assert.match(one("place_remote"), /Val Colla/);
+  assert.match(one("loc_approx"), /only the centre of the town/);
+  assert.match(whyHtml(flat({ place_unknown: true, checks: ["loc_approx"], n_checks: 1 })), /names no quarter/);
   assert.match(one("place_conflict"), /names Paradiso, but we place the flat in Lugano/);
   assert.match(one("building_low"), /^3 other flats in this building are also about 15% below/);
   assert.match(one("building_low", { deal_pct: 4 }), /^3 other flats in this building are about 15% below/);
@@ -104,7 +107,7 @@ test("listings without a verdict say why, and show neither pros, checks nor a sa
 
 test("the headings follow the verdict", () => {
   const l = flat({ pros: ["price_cut"], checks: ["loc_approx"], n_checks: 1 });
-  assert.match(whyHtml(l), /Why it looks like a deal[\s\S]*Check first/);
+  assert.match(whyHtml(l), /Why the price looks low[\s\S]*Check first/);
   assert.match(whyHtml({ ...l, verdict: "over" }), /In its favour[\s\S]*Check first/);
   assert.match(whyHtml(flat()), /No open questions in the ad itself/);
 });

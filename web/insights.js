@@ -100,8 +100,8 @@ function renderKpis(s, offer) {
     ${tile(offerText(offer, "median"), priceText(s.price, offer), perOf(offer))}
     ${tile(t("Median CHF/m²"), m2Text(s.m2price, offer), perOf(offer))}
     ${tile(t("Median size"), isNum(s.size) ? nf0.format(s.size) : "–", "m²")}
-    ${tile(t("Good or great deals"), pct0(s.goodShare), "", "ins-tile-great")}
-    ${o.buy && isNum(s.yieldPct) ? tile(t("Median gross yield"), pct1(s.yieldPct)) : ""}
+    ${tile(t("Low or very low prices"), pct0(s.goodShare), "", "ins-tile-great")}
+    ${o.buy && isNum(s.yieldPct) ? tile(t("Median gross yield, utilities included"), pct1(s.yieldPct)) : ""}
   </dl>`;
 }
 
@@ -113,7 +113,7 @@ function renderVerdicts(s) {
       `<span class="ins-seg v-${v.id}" style="flex-grow:${pctOf(v)}"${tipAttr(`${tc("verdict", v.label)}: ${t("{n} listings", { n: nf0.format(s.verdicts[v.id]) })} (${pct1(pctOf(v))})`)}></span>`,
   );
   const legend = VERDICTS.map((v) => `<li><span class="ins-key v-${v.id}" aria-hidden="true"></span>${esc(tc("verdict", v.short))} <b>${pct0(pctOf(v))}</b></li>`);
-  return `<div class="ins-stack" role="img" aria-label="${t("Deal verdicts")}">${join(segs)}</div><ul class="ins-legend">${join(legend)}</ul>`;
+  return `<div class="ins-stack" role="img" aria-label="${t("Price verdicts")}">${join(segs)}</div><ul class="ins-legend">${join(legend)}</ul>`;
 }
 
 function renderRooms(s, offer) {
@@ -175,7 +175,7 @@ function renderHero(rent, buy) {
   return `<div class="ins-hero">
     <div><span class="ins-hero-num">${nf0.format(years)}</span><span class="ins-hero-unit">${t("years of rent")}</span></div>
     <p>${t(
-      "is what a flat costs to buy, at the median: CHF {buy}/m² for sale against CHF {rent}/m² a month to rent. That is a gross rental yield of about <b>{y}</b>, before costs, taxes and vacancy.",
+      "is what a flat costs to buy, at the median: CHF {buy}/m² for sale against CHF {rent}/m² a month to rent. That is a gross rental yield of about <b>{y}</b>, with utilities counted in the rent and before costs, taxes and vacancy.",
       { buy: nf0.format(buy.m2price), rent: nf1.format(rent.m2price), y: pct1(100 / years) },
     )}</p>
   </div>`;
@@ -359,7 +359,7 @@ function renderTax(datas) {
       caption: t("Monthly tax difference by municipality"),
       head: [th(t("Municipality")), th("", { sr: t("bar") }), th(t("Tax Δ"), { cls: "num" }), th(t("Listings"), { cls: "num ins-sec" })],
       rows: rows.map(row),
-    }) + hint(`${t("Default profile")}${who ? ` (${esc(who)})` : ""}. ${t("Set your own on the Rent or Buy page: every listing there shows your tax difference next to the deal.")}`),
+    }) + hint(`${t("Default profile")}${who ? ` (${esc(who)})` : ""}. ${t("Set your own on the Rent or Buy page: every listing there shows your tax difference next to the price.")}`),
   );
 }
 

@@ -195,7 +195,7 @@ function passes(l, f) {
 
 /* ---------- filter bar: verdict counts, active-filter chips, panel ---------- */
 const VERDICT_OPTS = ["", "great", "good", "fair", "pricey"];
-const VERDICT_CHIP = { great: t("Great deals"), good: t("Good deals or better"), fair: t("Fair or better"), pricey: t("No overpriced") };
+const VERDICT_CHIP = { great: t("Very low prices"), good: t("Low price or better"), fair: t("Fair or better"), pricey: t("No overpriced") };
 /** Listings each verdict option would show, given every other filter (and the map view). */
 function verdictCounts(f, bounds) {
   const n = Object.fromEntries(VERDICT_OPTS.map((v) => [v, 0]));
@@ -352,7 +352,7 @@ const COLUMNS = [
   { key: "photo", label: t("Photo"), sr: true, cls: "c-photo", fmt: (l) => photo(l, "thumb") },
   {
     key: "deal_pct",
-    label: t("Deal"),
+    label: t("Verdict"),
     title: ot("dealTitle"),
     cls: "txt c-deal",
     fmt: (l) =>
@@ -386,7 +386,7 @@ const COLUMNS = [
         {
           key: "gross_yield_pct",
           label: t("Yield"),
-          title: t("Gross yield: estimated rent (rent model, from the rentals) × 12 / price; estimated rent below"),
+          title: t("Gross yield: estimated rent including utilities (rent model, from the rentals) × 12 / price; estimated rent below. Without utilities it is about one eighth lower"),
           cls: "c-yield",
           fmt: (l) =>
             `<span class="amt">${isNum(l.gross_yield_pct) ? nf1.format(l.gross_yield_pct) + "%" : "–"}</span>` +
@@ -394,7 +394,7 @@ const COLUMNS = [
         },
       ]
     : []),
-  { key: "score", label: t("Score"), title: t("Deal score 0–100 ({parts})", { parts: MODE_COMPONENTS.map((k) => WEIGHT_LABELS[k].toLowerCase()).join(", ") }), cls: "c-score", fmt: scoreRing },
+  { key: "score", label: t("Score"), title: t("Score 0–100 ({parts})", { parts: MODE_COMPONENTS.map((k) => WEIGHT_LABELS[k].toLowerCase()).join(", ") }), cls: "c-score", fmt: scoreRing },
   {
     key: "location",
     label: t("Place"),
@@ -487,9 +487,9 @@ function renderTable() {
 function renderStats(list) {
   const s = summarize(list);
   $("#st-count").textContent = nf0.format(s.count);
-  $("#st-great").innerHTML = `${nf0.format(s.great)} <small>· ${t("{n} good+", { n: nf0.format(s.goodOrBetter) })}</small>`;
+  $("#st-great").innerHTML = `${nf0.format(s.great)} <small>· ${t("{n} low+", { n: nf0.format(s.goodOrBetter) })}</small>`;
   $("#st-great").parentElement.title = t("Regular flats only: lease takeovers are not counted here");
-  $("#st-few").innerHTML = `${nf0.format(s.greatFewChecks)} <small>${t("of {n} great", { n: nf0.format(s.great) })}</small>`;
+  $("#st-few").innerHTML = `${nf0.format(s.greatFewChecks)} <small>${t("of {n} very low", { n: nf0.format(s.great) })}</small>`;
   $("#st-few").parentElement.title = ot("fewChecks", { n: FEW_CHECKS });
   $("#st-m2").textContent = isNum(s.medianChfM2) ? m2Rate(s.medianChfM2) : "–";
 }
@@ -852,7 +852,7 @@ function renderMeta() {
   const d = state.data;
   const susp = state.listings.filter((l) => l.suspicious).length;
   const portals = new Set(state.listings.flatMap((l) => sourcesOf(l).map((s) => portalName(s.portal))));
-  const multi = state.listings.filter((l) => sourcesOf(l).length > 1).length;
+  const multi = state.listings.filter((l) => new Set(sourcesOf(l).map((s) => portalName(s.portal))).size > 1).length;
   $("#meta").textContent =
     `${t("Updated {date}", { date: fmtDateTime(d.generated_at) })} · ${nf0.format(state.listings.length)} ${ot("noun")}` +
     (portals.size ? ` ${t(portals.size > 1 ? "from {n} portals" : "from {n} portal", { n: portals.size })}` : "") +

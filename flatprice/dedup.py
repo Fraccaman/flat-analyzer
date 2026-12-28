@@ -1,7 +1,7 @@
 """Collapse cross-portal duplicates: the same physical flat listed on several portals.
 
-Three rules link rows of the Store frame (one row per portal listing). All of
-them are cross-portal, and (b) and (c) never link a pair whose stated floors
+Four rules link rows of the Store frame (one row per portal listing). The first three
+are cross-portal, and (b) and (c) never link a pair whose stated floors
 differ or that an alt_id contradicts (the row says it is a *different* listing
 on the other portal):
 
@@ -16,6 +16,10 @@ on the other portal):
     missing and the very same title), matching price (1%) and the same distinctive
     title or the same numbered street, and only when the match is one to one among
     the ads online at the same time.
+(d) "copy": the same ``flat_id`` (flatprice.analysis.identity; the rule is off before it is
+    known), also on one portal: price, rooms and m² are equal, no floor differs, exact points
+    are not more than MAX_DIST_M apart, and the floor, the title or the street says so too.
+    Two agencies often advertise one flat.
 
 Matching price: the gross rents agree (±3% in rule b), or one copy shows only
 one figure and it is the other copy's *net* rent (within CHF 5). Homegate and
@@ -56,9 +60,8 @@ The canonical row gets:
 - ``days_on_market``, ``n_relists``: the maximum; ``price_drop_pct``: the canonical row's;
 - ``active``: any member active.
 
-Same-portal duplicates are left alone here; flatprice.analysis.identity gives
-them one ``flat_id``, which keeps them in one CV fold and out of each other's
-comparables.
+Less certain copies stay in the list; their shared ``flat_id`` keeps them in one CV
+fold and out of each other's comparables.
 """
 
 from __future__ import annotations
@@ -317,7 +320,33 @@ def link_pairs(df: pd.DataFrame) -> list[tuple[int, int, str]]:
         if alts[i].get(portals[j], pids[j]) != pids[j] or alts[j].get(portals[i], pids[i]) != pids[i]:
             continue
         pairs.append((i, j, "text"))
-    return pairs
+    return pairs + _copies(df, {(i, j) for i, j, _ in pairs})
+
+
+def _copies(df: pd.DataFrame, linked: set[tuple[int, int]]) -> list[tuple[int, int, str]]:
+    """Rule (d) of the module doc: pairs not yet in `linked`."""
+    if "flat_id" not in df.columns:
+        return []
+    price, rooms, m2, floor = (numbers(df, c) for c in ("price", "rooms", "living_space_m2", "floor"))
+    text = lambda c: df[c].tolist() if c in df.columns else [None] * len(df)  # noqa: E731
+    plain, street = ([normalize_text(v) for v in text(c)] for c in ("title", "street"))
+    words = [title_words(v) for v in text("title")]
+    same = lambda a, b: a == b or (math.isnan(a) and math.isnan(b))  # noqa: E731
+    approx = df["loc_approx"].map(to_bool).to_numpy(bool) if "loc_approx" in df.columns else np.zeros(len(df), bool)
+    y = numbers(df, "latitude") * 111_195.0
+    x = numbers(df, "longitude") * 111_195.0 * math.cos(math.radians(46.0))
+    out = []
+    for rows in df.reset_index(drop=True).groupby("flat_id").indices.values():
+        for k, i in enumerate(rows):
+            for j in rows[k + 1:]:
+                apart = not approx[i] and not approx[j] and math.hypot(x[i] - x[j], y[i] - y[j]) > MAX_DIST_M
+                if apart or (i, j) in linked or price[i] != price[j] or not same(rooms[i], rooms[j]) \
+                        or not same(m2[i], m2[j]) or abs(floor[i] - floor[j]) > 0:
+                    continue
+                if floor[i] == floor[j] or (plain[i] and plain[i] == plain[j]) or similar_titles(words[i], words[j]) \
+                        or (len(street[i].split()) > 1 and street[i] == street[j]):
+                    out.append((int(i), int(j), "copy"))
+    return out
 
 
 def online_days(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
@@ -357,7 +386,7 @@ def link_groups(df: pd.DataFrame, pairs: list[tuple[int, int, str]]) -> tuple[np
         net_match = is_net_of(price[i], price[j], net[j]) or is_net_of(price[j], price[i], net[i])
         gap = 0.0 if net_match else abs(price[i] - price[j]) / max(price[i], price[j], 1.0)
         size = abs(m2[i] - m2[j]) if np.isfinite(m2[i]) and np.isfinite(m2[j]) else 0.0
-        return ({"id": 0, "geo": 1, "text": 2}[rule], titles[i] != titles[j], np.nan_to_num(gap), size, i, j)
+        return ({"id": 0, "geo": 1, "text": 2, "copy": 3}[rule], titles[i] != titles[j], np.nan_to_num(gap), size, i, j)
 
     uf = UnionFind(n)
     members = {i: [i] for i in range(n)}
@@ -518,9 +547,9 @@ def rebase_history(df: pd.DataFrame, i: int) -> None:
 
 
 def dedupe(frame: pd.DataFrame) -> pd.DataFrame:
-    """Return `frame` with cross-portal duplicates collapsed (see module doc).
+    """Return `frame` with the copies of a flat collapsed (see module doc).
 
-    Adds ``sources``, ``n_sources``, ``dup_rule`` ("id", "geo", "text", joined by "+", or None)
+    Adds ``sources``, ``n_sources``, ``dup_rule`` ("id", "geo", "text", "copy", joined by "+", or None)
     to every row. Row order follows the canonical rows' original order.
     """
     df = frame.reset_index(drop=True).copy()
@@ -536,7 +565,8 @@ def dedupe(frame: pd.DataFrame) -> pd.DataFrame:
     for i, j, rule in used:
         rules.setdefault(i, set()).add(rule)
         rules.setdefault(j, set()).add(rule)
-    own_split = states_split(numbers(df, "price"), numbers(df, "price_net"))
+    price0, net0 = numbers(df, "price"), numbers(df, "price_net")
+    own_split = states_split(price0, net0)
 
     def source(i: int) -> dict:
         r = df.iloc[i]
@@ -557,6 +587,15 @@ def dedupe(frame: pd.DataFrame) -> pd.DataFrame:
         return out
 
     sources_raw = [source(i) for i in range(n)]  # before any correction below
+    if "data_corrected" in df.columns:  # its gross rent is another ad's (identity.gross_from_other_ads)
+        own_split = own_split & (df["data_corrected"] != "gross_from_twin").to_numpy(bool)
+
+    def mark_net(rows: list[int], gross: float, net: float) -> None:
+        for i in rows:
+            shown = sources_raw[i]["price"]
+            if shown is not None and not own_split[i] and is_net_of(shown, gross, net):
+                sources_raw[i]["basis"] = "net"
+
     for i in np.flatnonzero(own_split):
         rebase_history(df, int(i))
     if "data_corrected" not in df.columns:
@@ -572,6 +611,7 @@ def dedupe(frame: pd.DataFrame) -> pd.DataFrame:
     for root in np.unique(roots):
         members = np.flatnonzero(roots == root).tolist()
         if len(members) == 1:
+            mark_net(members, price0[members[0]], net0[members[0]])
             sources[members[0]] = [sources_raw[members[0]]]
             continue
         ranked = sorted(members, key=lambda i: (
@@ -593,17 +633,13 @@ def dedupe(frame: pd.DataFrame) -> pd.DataFrame:
         _gross_from_twin(df, c, splits)
         _correct_from_trusted(df, c, ranked, portals, splits)
         rebase_history(df, c)
-        gross, net = numbers(df, "price")[c], numbers(df, "price_net")[c]
-        for i in ranked:
-            shown = sources_raw[i]["price"]
-            if shown is not None and not own_split[i] and is_net_of(shown, gross, net):
-                sources_raw[i]["basis"] = "net"
+        mark_net(ranked, numbers(df, "price")[c], numbers(df, "price_net")[c])
         others = sorted(ranked[1:], key=lambda i: (sources_raw[i]["price"] is None,
                                                    sources_raw[i]["price"] or 0, keys.iat[i]))
         sources[c] = [sources_raw[c]] + [sources_raw[i] for i in others]
         n_sources[c] = len(members)
         group_rules = set().union(*(rules.get(i, set()) for i in members))
-        dup_rule[c] = "+".join(r for r in ("id", "geo", "text") if r in group_rules)
+        dup_rule[c] = "+".join(r for r in ("id", "geo", "text", "copy") if r in group_rules)
         if "first_seen" in df.columns:
             vals = [df.at[i, "first_seen"] for i in members if not _missing(df.at[i, "first_seen"])]
             if vals:

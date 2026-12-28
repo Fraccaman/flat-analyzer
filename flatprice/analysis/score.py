@@ -1,8 +1,8 @@
 """Deal score and verdict. THIS IS MIRRORED IN JS (web/score.js, web/deal.js) — keep in sync.
 
 Inputs per listing: price, fair_price, fair_sigma_log (sd of the error of
-log fair_price) and price_sigma_log (sd of ln(price / fair_price) for the row's
-model class), all from fair_price.py; tax_delta_month (CHF/month, negative =
+log fair_price) and price_sigma_log (sd of ln(price / fair_price) for a listing
+like this one), all from fair_price.py; tax_delta_month (CHF/month, negative =
 saving vs reference municipality; NaN = unknown), price_drop_pct,
 days_on_market, suspicious, listing_kind, for sales gross_yield_pct, and the
 optional columns read by explain.py.
@@ -33,11 +33,12 @@ price_lo / price_hi, verdict, checks, pros and the other comp_* are shipped.
                 the range 8 in 10 listings fall in
      cheaper_than = 100 * share of the reference listings with a higher deal_z
    Shrinkage: part of lr is error of the fair price, the rest is the listing's own.
-     tau2     = variance of the listing's own part (one value per offer type) =
-                median(price_sigma_log^2 - fair_sigma_log^2) over the reference;
-                without price_sigma_log max(var(lr) - mean(fair_sigma_log^2),
-                TAU2_FLOOR), and then price_sigma_log = sqrt(fair_sigma_log^2 + tau2)
-     shrink_k = tau2 / (tau2 + fair_sigma_log^2)                 (shipped per row)
+     shrink_k = 1 - fair_sigma_log^2 / price_sigma_log^2         (shipped per row)
+     tau2     = variance of the listing's own part, one value per offer type =
+                median(price_sigma_log^2 - fair_sigma_log^2) over the reference. Only
+                used where price_sigma_log is missing: then tau2 is max(var(lr) -
+                mean(fair_sigma_log^2), TAU2_FLOOR) if no row has one, and
+                price_sigma_log = sqrt(fair_sigma_log^2 + tau2)
      deal_pct_adj = (exp(lr * shrink_k) - 1) * 100
    With your tax (a known amount, so it is added in CHF and never shrunk):
      tax_delta          = tax_delta_month, NaN -> 0      (unknown = same as reference;
@@ -51,6 +52,9 @@ price_lo / price_hi, verdict, checks, pros and the other comp_* are shipped.
 3. Verdict: one criterion, deal_z, with the ranges the Estimate page shows
      deal_z <= -Z_GREAT -> "great";  <= -Z_GOOD -> "good";  < Z_GOOD -> "fair";
      < Z_GREAT -> "pricey";  else "over".   Not scorable or deal_z NaN -> None.
+     A listing whose place is unknown (place_unknown: no address, and the ad names no
+     quarter) or has too few ads to price (place_remote: Val Colla) is at most "good": a
+     flat in an outlying village priced as a nearer one looks cheap for that reason alone.
    Z_GREAT = 1.2816 and Z_GOOD = 0.6745 bound the middle 80% / 50%, so "great" is
    "below the range 8 in 10 listings fall in". It is a statement about the price
    only: tax never turns a fair price into a deal, and whether the price can be
@@ -188,7 +192,7 @@ def deal_fields(df: pd.DataFrame, tau2: float, tax_in_price: bool = True) -> pd.
     sigma = numeric(df, "fair_sigma_log").where(lambda s: s > 0)
     price_sigma = numeric(df, "price_sigma_log").where(lambda s: s > 0).fillna(np.sqrt(sigma ** 2 + tau2))
     lr = _log_ratio(df)
-    k = tau2 / (tau2 + sigma ** 2)
+    k = (1 - sigma ** 2 / price_sigma ** 2).clip(lower=0.0)
 
     df["scorable"] = is_scorable(df)
     df["price_sigma_log"] = price_sigma
@@ -198,6 +202,10 @@ def deal_fields(df: pd.DataFrame, tau2: float, tax_in_price: bool = True) -> pd.
     df["price_hi"] = fair * np.exp(Z_GREAT * price_sigma)
     df["verdict"] = pd.Series([verdict_for(z) if ok else None for z, ok in zip(df["deal_z"], df["scorable"])],
                               index=df.index, dtype=object)
+    for col in ("place_unknown", "place_remote"):
+        if col in df.columns:
+            guess = df[col].map(lambda v: bool(pd.notna(v) and v)).astype(bool)
+            df.loc[guess & (df["verdict"] == "great"), "verdict"] = "good"
 
     df["shrink_k"] = k
     df["deal_pct_adj"] = (np.exp(lr * k) - 1) * 100

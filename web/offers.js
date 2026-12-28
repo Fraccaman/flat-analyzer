@@ -14,7 +14,7 @@ const RENT = {
   buy: false,
   dataFile: "data.json",
   weightsKey: "flatprice.settings.v2",
-  defaultWeights: { value: 0.7, evidence: 0.3, tax: 0, price_drop: 0, market_time: 0 },
+  defaultWeights: { value: 0.9, evidence: 0.1, tax: 0, price_drop: 0, market_time: 0 },
   components: ["value", "evidence", "tax", "price_drop", "market_time"],
   priceStep: 50,
   m2Digits: 1, // CHF/m²/month
@@ -33,7 +33,7 @@ const RENT = {
     // listings page
     savingSort: "Biggest saving (CHF/mo)",
     lowestSort: "Lowest rent",
-    dealNote: "Deal = rent vs the fair rent we estimate; your tax is shown apart",
+    dealNote: "Verdict = rent vs the fair rent we estimate: a low rent, not a proven bargain. Your tax is shown apart",
     taxNote:
       "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Effective rent = rent + tax Δ. Verdicts and savings compare the rent alone with the fair rent; tax counts in the score only if you raise the Tax weight.",
     count: "{k} of {n} listings",
@@ -55,7 +55,7 @@ const RENT = {
     priceTitle: "Gross monthly rent; the fair rent we estimate below",
     placeTitle:
       "Municipality / quarter; title; then rooms, m², CHF/m², your tax Δ, days listed (and rent change), portals. More sorts in the Sort menu",
-    fewChecks: "Great deals with at most {n} open question: the first ones to look at. Regular flats only",
+    fewChecks: "Very low prices with at most {n} open question: the first ones to look at. Regular flats only",
     legend: "Verdict: the rent against what flats like it usually ask · bigger dot = bigger saving",
     history: "Rent history",
     change: "Rent change",
@@ -73,7 +73,7 @@ const BUY = {
   buy: true,
   dataFile: "data_buy.json",
   weightsKey: "flatprice.settings.buy.v2",
-  defaultWeights: { value: 0.7, evidence: 0.3, tax: 0, price_drop: 0, market_time: 0, yield: 0 },
+  defaultWeights: { value: 0.9, evidence: 0.1, tax: 0, price_drop: 0, market_time: 0, yield: 0 },
   components: ["value", "evidence", "tax", "price_drop", "market_time", "yield"],
   priceStep: 10000,
   m2Digits: 0,
@@ -90,7 +90,7 @@ const BUY = {
     priceColumn: "Price",
     savingSort: "Biggest saving (CHF)",
     lowestSort: "Lowest price",
-    dealNote: "Deal = price vs the fair price we estimate · yield = estimated rent × 12 / price",
+    dealNote: "Verdict = price vs the fair price we estimate: a low price, not a proven bargain · yield = estimated rent including utilities × 12 / price",
     taxNote:
       "Tax Δ = your annual income + wealth tax in that municipality minus the reference one, per month. Verdicts and savings compare the price alone with the fair price; tax counts in the score only if you raise the Tax weight. Owner-specific taxes (imputed rent, mortgage interest, property tax) are not modelled.",
     count: "{k} of {n} flats for sale",
@@ -112,7 +112,7 @@ const BUY = {
     priceTitle: "Asking price; the fair price we estimate below",
     placeTitle:
       "Municipality / quarter; title; then rooms, m², CHF/m², your tax Δ, days listed (and price change), portals. More sorts in the Sort menu",
-    fewChecks: "Great deals with at most {n} open question: the first ones to look at. Regular flats only",
+    fewChecks: "Very low prices with at most {n} open question: the first ones to look at. Regular flats only",
     legend: "Verdict: the price against what flats like it usually ask · bigger dot = bigger saving",
     history: "Price history",
     change: "Price change",

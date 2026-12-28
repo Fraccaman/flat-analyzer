@@ -20,7 +20,8 @@ Estimate, for a flat described by `prop` (location, size, features):
    go to the right child if x > threshold, else (or if x is unknown) to the left one.
 4. Uncertainty: sigma = error sd of the estimate, tau2 = how much comparable flats'
    prices spread around their fair price; sigma^2 + tau2 is the CV error of the asking
-   price. The fair price is exp(log) with model range exp(log +- sigma); the market
+   price, for rentals adjusted to the fair price (card["margin"], fair_price.margin; whether
+   utilities are stated takes its share among the listings). The fair price is exp(log) with model range exp(log +- sigma); the market
    range for a flat like this one is exp(log +- z * sqrt(sigma^2 + tau2)) with z for
    50% / 80%.
 5. Comparables, shown next to the estimate as evidence and not part of it: up to `k`
@@ -40,7 +41,7 @@ import numpy as np
 from flatprice.analysis import boost
 from flatprice.analysis import fair_price as fp
 
-CARD_VERSION = 2
+CARD_VERSION = 3
 Z50 = 0.6744897501960817
 Z80 = 1.2815515655446004
 
@@ -74,6 +75,7 @@ def model_card(info: dict, offer_type: str = "rent") -> Optional[dict]:
         "version": CARD_VERSION,
         "offer_type": offer_type,
         "classes": classes,
+        "margin": info.get("margin"),
         "ctx": dict(info["ctx"]),
         "clip": {"dist_center_km": list(fp.DIST_CLIP), "dist_lake_km": list(fp.LAKE_CLIP)},
         "size": {"ref": fp.SIZE_REF, "knots": dict(fp.SIZE_KNOTS), "studio_rooms": fp.STUDIO_ROOMS},
@@ -234,12 +236,16 @@ def estimate(card: dict, prop: dict, pool: Iterable[dict] = ()) -> Optional[dict
     comps_log, used = None, []
     if prop.get("latitude") is not None and prop.get("longitude") is not None:
         comps_log, used = comparables(card, cls, prop, pool)
-    sigma = k["sigma"]
-    s_pred = math.sqrt(sigma ** 2 + k["tau2"])
+    sigma, tau2 = k["sigma"], k["tau2"]
+    m = card.get("margin")
+    if m:
+        g = float(fp.margin(m, log_est, 1 - card["ctx"]["f_utilities_mean"]))
+        sigma, tau2 = map(float, fp.error_split((sigma ** 2 + tau2) * g ** 2, m["mse_m2"]))
+    s_pred = math.sqrt(sigma ** 2 + tau2)
     fair = math.exp(log_est)
     out: dict[str, Any] = {
         "class": cls, "method": method, "fair": fair, "log": log_est, "hedonic": math.exp(linear),
-        "sigma": sigma, "tau2": k["tau2"], "sigma_pred": s_pred,
+        "sigma": sigma, "tau2": tau2, "sigma_pred": s_pred,
         "model_range": [fair * math.exp(-sigma), fair * math.exp(sigma)],
         "range50": [math.exp(log_est - Z50 * s_pred), math.exp(log_est + Z50 * s_pred)],
         "range80": [math.exp(log_est - Z80 * s_pred), math.exp(log_est + Z80 * s_pred)],

@@ -20,9 +20,14 @@ const below = (l) => isNum(l.deal_pct) && l.deal_pct < 0;
 // shorter wordings are for data that lacks a number.
 const CHECK_TEXT = {
   costs_unclear: () => t("The ad gives one rent figure: ask whether utilities are included."),
-  loc_approx: () => t("The map point is only the centre of the town or postcode: ask for the address."),
+  loc_approx: (l) =>
+    l.place_unknown
+      ? t("The ad gives no address and names no quarter, so the estimate assumes an average place and the verdict stops at “low price”: ask for the address.")
+      : t("The map point is only the centre of the town or postcode: ask for the address."),
   place_conflict: (l) =>
     t("The ad names {place}, but we place the flat in {town}: ask for the address.", { place: l.place_conflict, town: l.municipality || l.locality || "–" }),
+  place_remote: () =>
+    t("Few flats are advertised in Val Colla, so the estimate follows villages closer to Lugano and tends to be too high; the verdict stops at “low price”."),
   no_size: () => t("The ad gives no living space, so the estimate is rough: ask for the m²."),
   rooms_conflict: (l) => t("The title and the stated number of rooms ({n}) do not match.", { n: isNum(l.rooms) ? l.rooms : "–" }),
   size_dependent: (l) =>
@@ -129,14 +134,14 @@ export function noVerdictText(l) {
 const list = (title, cls, texts) =>
   texts.length ? `<div class="sh">${esc(title)}</div><ul class="why ${cls}">${texts.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : "";
 
-/** "Why it looks like a deal" and "Check first", or why there is no verdict. */
+/** "Why the price looks low" and "Check first", or why there is no verdict. */
 export function whyHtml(l, opts = {}) {
   const none = noVerdictText(l);
   if (none) return `<p class="no-verdict">${esc(none)}</p>`;
   const deal = l.verdict === "great" || l.verdict === "good";
   const checks = checkTexts(l, opts);
   return (
-    list(deal ? t("Why it looks like a deal") : t("In its favour"), "pro", proTexts(l, opts)) +
+    list(deal ? t("Why the price looks low") : t("In its favour"), "pro", proTexts(l, opts)) +
     (checks.length || !isNum(l.n_checks)
       ? list(t("Check first"), "check", checks)
       : `<div class="sh">${t("Check first")}</div><p class="why-none">${t("No open questions in the ad itself. A visit still tells more than any estimate.")}</p>`)

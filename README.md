@@ -1,8 +1,8 @@
 # flat-price
 
-Finds good flat deals in Ticino, for rent and for sale.
+Finds flats in Ticino with a low asking price for what they are, for rent and for sale.
 
-Every day it scrapes homegate.ch, flatfox.ch and tutti.ch, estimates a fair price for each flat, scores the deal (including the municipality's taxes), and publishes a map and a sortable list to GitHub Pages.
+Every day it scrapes homegate.ch, flatfox.ch and tutti.ch, estimates a fair price for each flat, scores the price, and publishes a map and a sortable list to GitHub Pages.
 
 ## Docs
 

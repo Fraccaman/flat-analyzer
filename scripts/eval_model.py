@@ -1,6 +1,6 @@
 """Cross-validated comparison of fair-price model variants.
 
-    uv run python scripts/eval_model.py [--offer rent|buy|both] [--seeds 5] [--first-seed N]
+    uv run python scripts/eval_model.py [--offer rent|buy|both] [--seeds 2] [--first-seed N]
                                         [--folds flat|project] [--config config.yaml]
 
 Rentals and sales are independent, so they can run side by side:
@@ -13,6 +13,9 @@ the rows the shipped model actually sees.
 
 Main table: 5-fold out-of-fold errors, measured on the same rows for every variant:
 regular published listings, with m2 for the full model and without for the no-m2 one.
+
+Every estimate is the average over fair_price.CV_SPLITS fold splits, as shipped; another
+"seed" is another set of splits.
 
   rmse_log   root mean squared error of log(price) - log(fair), mean over seeds
   ±sd        its spread over the CV seeds (fold-split noise)
@@ -29,8 +32,10 @@ prices a building it has not seen.
 As of a date: the models learn from the ads first seen before the date and price the ones
 first seen later (other ads of a known flat left out). This is the closest to daily use.
 
-Coverage: how often the asking price is inside the 50% / 80% range built from
-price_sigma_log. As of a date, the range is built from the earlier ads only.
+Coverage: how often the asking price is inside the 50% / 80% range, overall and (80%) by
+fifth of the fair price. "margin" uses each rental's own error (fair_price.fit_margin,
+fitted here without the listing's fold and per class), "one error" the class's rmse. As of
+a date, both are built from the earlier ads only.
 
 Grubbs: the method-comparison split of the CV error, printed as a diagnostic only. It
 assumes the linear model and the comparables err independently; they do not (both miss
@@ -102,7 +107,7 @@ class Task:
     df: pd.DataFrame
     ctx: fp._Ctx
     groups: np.ndarray
-    folds: np.ndarray
+    folds: np.ndarray  # (splits, rows)
     with_m2: bool
     train: np.ndarray
     predict: np.ndarray
@@ -132,14 +137,15 @@ Variant = Callable[[Task], np.ndarray]
 
 
 def _oof(t: Task, X: np.ndarray, fit: Callable, predict: Callable) -> np.ndarray:
-    """Out-of-fold for training rows, full fit for the others."""
-    pred = np.full(len(X), np.nan)
+    """Out-of-fold for training rows (averaged over the splits), full fit for the others."""
+    pred = np.where(t.train, 0.0, np.nan)
     new = t.predict & ~t.train
     if new.any():
         pred[new] = predict(fit(X[t.train], t.y[t.train]), X[new])
-    for f in np.unique(t.folds[t.train]):
-        test, rest = t.train & (t.folds == f), t.train & (t.folds != f)
-        pred[test] = predict(fit(X[rest], t.y[rest]), X[test])
+    for split in t.folds:
+        for f in np.unique(split[t.train]):
+            test, rest = t.train & (split == f), t.train & (split != f)
+            pred[test] += predict(fit(X[rest], t.y[rest]), X[test]) / len(t.folds)
     return pred
 
 
@@ -221,7 +227,8 @@ def tasks(df: pd.DataFrame, offer: str, seed: int, folds: str) -> tuple[dict[str
     """{"with m2": Task, "without m2": Task} and the groups to resample."""
     d, ctx, groups, fold = fp.prepare(df, seed=seed)
     units = project_groups(d, groups) if folds == "project" else groups
-    fold = fp.cv_folds(units, seed=seed) if folds == "project" else fold
+    if folds == "project":
+        fold = np.stack([fp.cv_folds(units, seed=seed + s) for s in range(fp.CV_SPLITS)])
     m = fp.masks(d)
     make = lambda hi, rows, scored: Task(d, ctx, groups, fold, hi, rows & m.train, rows, scored & m.scored, offer)  # noqa: E731
     return {"with m2": make(True, m.has_m2, m.has_m2),
@@ -246,9 +253,33 @@ def fmt_delta(sq: np.ndarray, ref: np.ndarray, units: np.ndarray) -> str:
     return f"{d:+.4f} [{lo:+.4f},{hi:+.4f}]{'*' if hi < 0 or lo > 0 else ' '}"
 
 
-def coverage(r: np.ndarray, sd: float) -> str:
-    """Share of log deviations inside the central 50% / 80% range for standard deviation `sd`."""
-    return " ".join(f"{np.mean(np.abs(r) <= z * sd):6.2f}" for z in (Z50, Z80))
+def coverage(r: np.ndarray, sd) -> str:
+    """Share of log deviations inside the central 50% / 80% range for standard deviation `sd` (number or per row)."""
+    return " ".join(f"{np.mean(np.abs(r) <= z * sd):.2f}" for z in (Z50, Z80))
+
+
+def margins(t: Task, pred: np.ndarray, sd: float, learn: np.ndarray, rows: np.ndarray, folds=None) -> np.ndarray:
+    """Error per listing of `rows` from the squared errors of the rows in `learn`; with `folds`,
+    those outside the listing's own fold."""
+    unstated = ~t.df["f_utilities"].to_numpy(bool)
+    out = np.full(len(t.df), sd)
+    for f in np.unique(folds[rows]) if folds is not None else [None]:
+        fit, use = (learn, rows) if f is None else (learn & (folds != f), rows & (folds == f))
+        m = fp.fit_margin(pred[fit], unstated[fit], ((t.y - pred)[fit] / sd) ** 2)
+        out[use] = sd * fp.margin(m, pred[use], unstated[use])
+    return out[rows]
+
+
+def coverage_report(t: Task, pred: np.ndarray) -> None:
+    rows = t.scored
+    r, sd = (t.y - pred)[rows], float(np.sqrt(t.mse(pred)))
+    fifth = np.searchsorted(np.quantile(pred[rows], [.2, .4, .6, .8]), pred[rows])
+    options = {"one error": np.full(len(r), sd)}
+    if fp.spec_for(t.offer).row_margin:
+        options["margin"] = margins(t, pred, sd, rows, rows, t.folds[0])
+    for name, s in options.items():
+        by = " ".join(f"{np.mean((np.abs(r) <= Z80 * s)[fifth == k]):.2f}" for k in range(5))
+        print(f"coverage 50% / 80%, {name:9s}: {coverage(r, s)}   80% by fifth of the fair price: {by}")
 
 
 def grubbs(y: np.ndarray, h: np.ndarray, c: np.ndarray) -> dict:
@@ -284,17 +315,16 @@ def report(df: pd.DataFrame, offer: str, seeds: list[int], folds: str) -> None:
             print(f"{name:40s} {rm.mean():8.4f} ±{rm.std(ddof=1) if len(rm) > 1 else 0:.4f}"
                   f" {np.mean(np.abs(np.exp(p - y) - 1)) * 100:5.1f}% {r2:6.3f}"
                   f" {fmt_delta(sq[name], sq[PREVIOUS], u)} {fmt_delta(sq[name], sq[SHIPPED], u)}")
-        r = y - pred[SHIPPED]
-        print(f"coverage of the 50% / 80% range (shipped model): {coverage(r, float(np.sqrt(np.mean(r ** 2))))}")
         t = runs[0]
         e = _estimates(t)
+        coverage_report(t, e["final"])
         c = t.comps(e["final"], e["size_slope"])
         ok = rows & np.isfinite(c)
         g = grubbs(t.y[ok], e["final"][ok], c[ok])
         mse = t.mse(e["final"])
         mse_m2 = mse_m2 or mse  # the m2 class comes first
         sigma, tau2 = fp.error_split(mse, mse_m2)
-        print(f"published: fair_sigma_log {sigma:.3f}, tau {np.sqrt(tau2):.3f} (DEAL_SHARE {fp.DEAL_SHARE});  Grubbs"
+        print(f"published (margin 1): fair_sigma_log {sigma:.3f}, tau {np.sqrt(tau2):.3f} (DEAL_SHARE {fp.DEAL_SHARE});  Grubbs"
               f" diagnostic: tau {g['tau']:.3f}, error sd model {g['model']:.3f} / comparables {g['comparables']:.3f},"
               f" correlation of their errors {g['corr']:.2f}")
         as_of(t, cls)
@@ -316,6 +346,8 @@ def as_of(t: Task, cls: str) -> None:
         p, n = previous(past), spec_variant()(past)
         sd = np.sqrt(past.mse(n))
         r = (t.y - n)[new]
+        if fp.spec_for(t.offer).row_margin:
+            sd = margins(past, n, sd, past.scored, new)
         sq_p, sq_n = (t.y - p)[new] ** 2, r ** 2
         print(f"as of {cut:%d %b}: {old.sum()} ads before, {new.sum()} scored after: previous {np.sqrt(sq_p.mean()):.4f},"
               f" new {np.sqrt(sq_n.mean()):.4f}  {fmt_delta(sq_n, sq_p, t.groups[new])}  50/80% coverage"
@@ -337,13 +369,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--offer", choices=["rent", "buy", "both"], default="both")
-    ap.add_argument("--seeds", type=int, default=5, help="CV fold splits to average over")
-    ap.add_argument("--first-seed", type=int, default=fp.CV_SEED, help="the splits use this seed and the next ones")
+    ap.add_argument("--seeds", type=int, default=2, help="sets of CV fold splits to average the errors over")
+    ap.add_argument("--first-seed", type=int, default=fp.CV_SEED, help="the first set of splits starts at this seed")
     ap.add_argument("--folds", choices=["flat", "project"], default="flat")
     args = ap.parse_args()
     for offer in (["rent", "buy"] if args.offer == "both" else [args.offer]):
         df, _ = load_frame(args.config, offer)
-        report(df, offer, [args.first_seed + i for i in range(args.seeds)], args.folds)
+        report(df, offer, [args.first_seed + i * fp.CV_SPLITS for i in range(args.seeds)], args.folds)
 
 
 if __name__ == "__main__":

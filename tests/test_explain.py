@@ -120,7 +120,7 @@ def test_title_words(title, offer, code):
 
 def test_codes_are_listed_in_one_order_and_known():
     row = {"price": 1000.0, "rooms": 7.0, "price_basis": "unknown", "loc_approx": True, "place_conflict": "Agno",
-           "living_space_m2": np.nan, "rooms_conflict": True, "fair_price_no_size": 1000.0,
+           "place_remote": True, "living_space_m2": np.nan, "rooms_conflict": True, "fair_price_no_size": 1000.0,
            "fair_price_plain_words": 1000.0, "comps_spread": 1.0, "hedonic_price": 9000.0, "comps_price": 2000.0,
            "building_n": 2, "building_dev_log": -0.5, "listing_kind": "takeover", "n_relists": 5,
            "title": "Souterrain da ristrutturare", "price_drop_pct": 10.0}

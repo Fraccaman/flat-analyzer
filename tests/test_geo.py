@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from flatprice import geo
 from flatprice.geo import (approximate_points, assign_area, assign_municipality, haversine_km,
                            load_municipalities_geojson, place_conflict, street_name)
 
@@ -168,3 +169,20 @@ def test_place_conflict(title, street, conflict):
 def test_place_conflict_needs_an_assigned_municipality():
     df = pd.DataFrame({"title": ["Casa a Massagno"], "street": [None], "municipality_bfs": pd.array([pd.NA], "Int64")})
     assert place_conflict(df).tolist() == [None]
+
+
+def test_misplaced_point_moves_to_the_town_the_ad_names():
+    df = pd.DataFrame({
+        "title": ["Attico", "Appartamento a Massagno", "Appartamento a Massagno", "Bilocale a Massagno"],
+        "street": ["Via X 1", "Via Motta 57a", None, "Via Y 2"],
+        "latitude": [46.0118, 45.9800, 45.9800, 46.0090], "longitude": [8.9454, 8.9490, 8.9490, 8.9470],
+        "loc_approx": [False, False, True, False], "locality": "Lugano"})
+    df = geo.assign_municipality(df)
+    df["place_conflict"] = geo.place_conflict(df)
+    out = geo.relocate_misplaced(df)
+    assert df["municipality"].tolist()[0] == "Massagno" and df["place_conflict"].tolist()[1:3] == ["Massagno"] * 2
+    assert out["municipality"].tolist()[:2] == ["Massagno", "Massagno"]
+    assert out.at[1, "latitude"] == pytest.approx(46.0118, abs=0.003) and out.at[1, "loc_approx"]
+    assert out.at[1, "place_conflict"] is None
+    assert out.at[2, "latitude"] == 45.98 and out.at[2, "place_conflict"] == "Massagno"  # a pin stays
+    assert out.at[3, "latitude"] == 46.009  # in the town or next to it

@@ -264,7 +264,7 @@ function alternativesCard() {
       `<strong>CHF ${chf(a.price)}<small>${PER}</small></strong>` +
       `<small>${[...sizeBits(a), esc(placeLabel(a)), away(a)].filter(Boolean).join(" · ")}</small></span></a></li>`,
   );
-  return section(t("Other good deals nearby"), `<ul class="flat-alts">${cards.join("")}</ul><p class="hint">${t("Up to one room more or less, up to 5 km away, no more than 15% dearer and with a higher score than this flat.")}</p>`);
+  return section(t("Other low prices nearby"), `<ul class="flat-alts">${cards.join("")}</ul><p class="hint">${t("Up to one room more or less, up to 5 km away, no more than 15% dearer and with a higher score than this flat.")}</p>`);
 }
 
 /* ---------- map ---------- */

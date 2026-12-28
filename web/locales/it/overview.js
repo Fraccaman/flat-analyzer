@@ -3,8 +3,8 @@
 
 export default {
   "Market overview": "Panoramica del mercato",
-  "The Ticino flat market at a glance: rents and sale prices, deal verdicts, price per room count and rent-vs-buy by quarter.":
-    "Il mercato degli appartamenti in Ticino in sintesi: affitti e prezzi di vendita, giudizi sugli affari, prezzo per numero di locali e affitto o acquisto per quartiere.",
+  "The Ticino flat market at a glance: rents and sale prices, price verdicts, price per room count and rent-vs-buy by quarter.":
+    "Il mercato degli appartamenti in Ticino in sintesi: affitti e prezzi di vendita, giudizi sui prezzi, prezzo per numero di locali e affitto o acquisto per quartiere.",
   "Loading the listings…": "Caricamento degli annunci…",
   "Too few listings.": "Troppo pochi annunci.",
   "rentals tracked": "affitti monitorati",
@@ -12,11 +12,11 @@ export default {
   "median asking price": "prezzo richiesto mediano",
   "years of rent buy a flat": "anni di affitto comprano un appartamento",
   "Median size": "Superficie mediana",
-  "Good or great deals": "Buoni od ottimi affari",
-  "Median gross yield": "Rendimento lordo mediano",
+  "Low or very low prices": "Prezzi bassi o molto bassi",
+  "Median gross yield, utilities included": "Rendimento lordo mediano, spese incluse",
   "No verdicts in this data.": "Nessun giudizio in questi dati.",
   "{n} listings": "{n} annunci",
-  "Deal verdicts": "Giudizi sugli affari",
+  "Price verdicts": "Giudizi sui prezzi",
   "median {v} m²": "mediana {v} m²",
   "median {v}": "mediana {v}",
   "Distribution of CHF per m²: median {m}, half of listings between {q1} and {q3}":
@@ -25,8 +25,8 @@ export default {
   "How listings price against the model": "Come si posizionano gli annunci rispetto al modello",
   "Price per m²": "Prezzo al m²",
   "years of rent": "anni di affitto",
-  "is what a flat costs to buy, at the median: CHF {buy}/m² for sale against CHF {rent}/m² a month to rent. That is a gross rental yield of about <b>{y}</b>, before costs, taxes and vacancy.":
-    "è quanto costa comprare un appartamento, in mediana: CHF {buy}/m² in vendita contro CHF {rent}/m² al mese in affitto. È un rendimento locativo lordo di circa <b>{y}</b>, prima di costi, imposte e sfitti.",
+  "is what a flat costs to buy, at the median: CHF {buy}/m² for sale against CHF {rent}/m² a month to rent. That is a gross rental yield of about <b>{y}</b>, with utilities counted in the rent and before costs, taxes and vacancy.":
+    "è quanto costa comprare un appartamento, in mediana: CHF {buy}/m² in vendita contro CHF {rent}/m² al mese in affitto. È un rendimento locativo lordo di circa <b>{y}</b>, con le spese contate nell'affitto e prima di costi, imposte e sfitti.",
   "Years of rent to buy, by quarter": "Anni di affitto per comprare, per quartiere",
   "Quarter": "Quartiere",
   "Years of rent": "Anni di affitto",
@@ -130,8 +130,8 @@ export default {
     "effetto sul prezzo di un appartamento di {m2} m², a parità di tutto il resto",
   "From the pricing model behind the fair prices: the same {m2} m² flat (rooms, place, age) with and without the feature. Ads are not always complete, so small effects are noisy.":
     "Dal modello dietro ai prezzi equi: lo stesso appartamento di {m2} m² (locali, luogo, età) con e senza la caratteristica. Gli annunci non sono sempre completi, quindi gli effetti piccoli sono incerti.",
-  "Set your own on the Rent or Buy page: every listing there shows your tax difference next to the deal.":
-    "Imposta il tuo nella pagina Affitto o Acquisto: ogni annuncio lì mostra la tua differenza d'imposta accanto all'affare.",
+  "Set your own on the Rent or Buy page: every listing there shows your tax difference next to the price.":
+    "Imposta il tuo nella pagina Affitto o Acquisto: ogni annuncio lì mostra la tua differenza d'imposta accanto al prezzo.",
   "Regular flats only (no takeovers, short stays or flagged ads). Verdicts compare the price with the fair price; tax does not count.":
     "Solo appartamenti normali (niente subentri, soggiorni brevi o annunci segnalati). I giudizi confrontano il prezzo con il prezzo equo; le imposte non contano.",
 };

@@ -8,6 +8,8 @@ portals) before deduplication, so that both see repaired data. It adds:
   differ by 1 or more: then one of them is wrong and nobody knows which;
 - ``loc_approx``: the point is a portal's fallback pin (flatprice.geo);
 - ``flat_id``: one id per physical flat, however often it is advertised;
+- the gross rent, where the only figure an ad gives is the net rent of another ad
+  of the flat (`gross_from_other_ads`; ``data_corrected`` = "gross_from_twin");
 - ``n_relists`` and a ``first_seen`` / ``days_on_market`` / price history that
   span earlier ads of the flat (see `chain_relists`).
 
@@ -16,6 +18,11 @@ comparables, its CV fold and its history, where wrongly joining two similar
 flats costs a comparable, while missing a copy lets a listing confirm its own
 price. The published list is only collapsed for near-certain copies, which is
 flatprice.dedup's job; its links are the first ones used here.
+
+Sales have one more rule: agencies share a flat under different titles, and one of the
+ads often has no address. The same price, m² and rooms are then enough (`pinned`).
+In Dec 2026 there were 73 such pairs against 11-31 at neighbouring prices.
+For rentals, whose prices are round and sizes alike, the count is what chance gives.
 
 Ads are joined when they agree on rooms and m² and share evidence of place
 (title, numbered street, exact point) within a price tolerance. Joining is
@@ -141,16 +148,19 @@ class _Evidence:
         near = d < SAME_POINT_M
         point = near & ~self.approx[i] & ~self.approx[j]
         same_price = gap <= SAME_PRICE
+        same_title = (self.plain[i] == self.plain[j]) & (self.plain[i] != "") & ~(d > SAME_PLACE_M)
         # a generic title is evidence when everything else is equal too
-        copy = same_price & (self.m2[i] == self.m2[j]) & (self.plain[i] == self.plain[j]) & (self.plain[i] != "") \
-            & ~(d > SAME_PLACE_M)
+        copy = same_price & (self.m2[i] == self.m2[j]) & same_title
+        pinned = self.sale & (self.price[i] == self.price[j]) & (self.m2[i] == self.m2[j]) \
+            & (self.approx[i] | self.approx[j]) & (d < SAME_PLACE_M)
         strong = copy | size & (((title | street) & (gap <= PRICE_GAP)) | (near & same_price & (self.m2[i] == self.m2[j])))
         maybe = size & ~strong & (gap <= PRICE_GAP) & (point | (d < SAME_PLACE_M))
         k = np.flatnonzero(maybe)
         weak = np.zeros(len(i), bool)
         alike = [dedup.similar_titles(self.words[a], self.words[b]) for a, b in zip(i[k], j[k])]
         weak[k] = (point[k] & (gap[k] <= POINT_PRICE_GAP)) | np.array(alike, bool)
-        unsized = (no_i | no_j) & same_price & (title | street | (point & no_i & no_j))
+        weak |= pinned | (no_i & no_j & title & ~same_price & (gap <= PRICE_GAP) & ~(d > SAME_PLACE_M))
+        unsized = (no_i | no_j) & same_price & (title | street | (no_i & no_j & (point | same_title)))
         out = np.zeros(len(ok), np.int64)
         out[at] = np.select([strong, weak, unsized], [3, 2, 1], 0)
         return out
@@ -206,6 +216,31 @@ def flat_groups(df: pd.DataFrame, ev: _Evidence, pairs: list[tuple[int, int, int
     for i, j, _, _ in sorted(pairs, key=lambda p: (-p[2], p[3], p[0], p[1])):
         join(i, j, False)
     return np.array([uf.find(i) for i in range(n)], dtype=np.int64)
+
+
+# --------------------------------------------------------------------------- net rents
+
+
+def gross_from_other_ads(df: pd.DataFrame, ev: _Evidence, roots: np.ndarray) -> pd.DataFrame:
+    """Give rentals that show only the net rent the gross one another ad of the flat states.
+
+    dedup does this for copies online together; here the other ad may be delisted or on the
+    same portal. The latest ad that states both counts."""
+    if ev.sale or "price_net" not in df.columns:
+        return df
+    df["data_corrected"] = df["data_corrected"].astype(object) if "data_corrected" in df.columns \
+        else pd.Series(None, index=df.index, dtype=object)
+    suspect = df["data_suspect"].map(to_bool).to_numpy(bool) if "data_suspect" in df.columns \
+        else np.zeros(ev.n, bool)
+    split = np.flatnonzero(ev.split & ~suspect)
+    for i in np.flatnonzero(~ev.split & np.isin(roots, roots[split])):
+        twins = split[(roots[split] == roots[i]) & is_net_of(ev.price[i], ev.price[split], ev.net[split])]
+        if len(twins):
+            j = twins[np.argmax(ev.end[twins])]
+            df.at[i, "price"], df.at[i, "price_net"] = ev.price[j], ev.net[j]
+            df.at[i, "data_corrected"] = "gross_from_twin"
+            dedup.rebase_history(df, int(i))
+    return df
 
 
 # --------------------------------------------------------------------------- relists
@@ -320,6 +355,7 @@ def annotate(rows: pd.DataFrame) -> pd.DataFrame:
     keys = dedup.listing_keys(df)
     # named after the group's lowest key, so an id survives from day to day
     df["flat_id"] = keys.groupby(roots).transform("min")
-    df = chain_relists(df, ev, pairs, roots)
+    df = gross_from_other_ads(df, ev, roots)
+    df = chain_relists(df, _Evidence(df), pairs, roots)
     df.index = index
     return df

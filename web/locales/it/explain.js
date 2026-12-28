@@ -12,7 +12,7 @@ export default {
   "{p}% above the estimate": "{p}% sopra la stima",
   "{where}; for what it is, {rank} of the listings.": "{where}; per quello che offre, {rank} degli annunci.",
   "8 in 10 flats like this ask CHF {lo} to {hi}.": "8 appartamenti simili su 10 chiedono da CHF {lo} a {hi}.",
-  "Why it looks like a deal": "Perché sembra un affare",
+  "Why the price looks low": "Perché il prezzo sembra basso",
   "In its favour": "A suo favore",
   "Check first": "Da chiarire prima",
   "No open questions in the ad itself. A visit still tells more than any estimate.":
@@ -20,6 +20,10 @@ export default {
 
   "The ad gives one rent figure: ask whether utilities are included.":
     "L'annuncio indica un solo importo: chiedi se le spese accessorie sono incluse.",
+  "The ad gives no address and names no quarter, so the estimate assumes an average place and the verdict stops at “low price”: ask for the address.":
+    "L'annuncio non dà un indirizzo né nomina un quartiere: la stima presume una posizione media e il giudizio si ferma a «prezzo basso». Chiedi l'indirizzo.",
+  "Few flats are advertised in Val Colla, so the estimate follows villages closer to Lugano and tends to be too high; the verdict stops at “low price”.":
+    "In Val Colla si offrono pochi appartamenti: la stima segue i villaggi più vicini a Lugano e tende a essere troppo alta; il giudizio si ferma a «prezzo basso».",
   "The map point is only the centre of the town or postcode: ask for the address.":
     "Il punto sulla mappa è solo il centro della località o del NPA: chiedi l'indirizzo.",
   "The ad names {place}, but we place the flat in {town}: ask for the address.":

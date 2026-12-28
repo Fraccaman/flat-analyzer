@@ -71,8 +71,8 @@ export default {
     "Posiziona l'appartamento sulla mappa: la posizione è uno dei fattori di prezzo più importanti.",
   "This location is outside the municipalities the model was fitted on: treat the estimate with caution.":
     "Questa posizione è fuori dai comuni su cui è stato addestrato il modello: usa la stima con cautela.",
-  "It would rent for about <b>{rent}/mo</b> (range {lo}–{hi}), a gross yield of <b>{y}%</b>.":
-    "Si affitterebbe a circa <b>{rent}/mese</b> (forbice {lo}–{hi}), un rendimento lordo del <b>{y}%</b>.",
+  "It would rent for about <b>{rent}/mo</b> including utilities (range {lo}–{hi}), a gross yield of <b>{y}%</b>. Without utilities the yield is about one eighth lower.":
+    "Si affitterebbe a circa <b>{rent}/mese</b> spese incluse (forbice {lo}–{hi}), un rendimento lordo del <b>{y}%</b>. Senza spese il rendimento è circa un ottavo più basso.",
   "Half of the flats like this one are listed between <b>{lo50}</b> and <b>{hi50}</b>{unit}, 8 in 10 between {lo80} and {hi80}. The spread is the difference between flats the model cannot see: condition, light, view, the exact building.":
     "Metà degli appartamenti come questo sono offerti tra <b>{lo50}</b> e <b>{hi50}</b>{unit}, 8 su 10 tra {lo80} e {hi80}. La forbice è la differenza tra appartamenti che il modello non vede: stato, luce, vista, l'edificio esatto.",
   "half between {lo}–{hi}": "metà tra {lo}–{hi}",

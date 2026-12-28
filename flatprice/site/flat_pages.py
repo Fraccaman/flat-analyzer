@@ -33,7 +33,7 @@ ALTERNATIVE_FIELDS = (*COMP_FIELDS, "image_url", "verdict", "deal_pct", "scorabl
 MAX_ALTERNATIVES = 4
 NEARBY_KM = 5
 MIN_MARKET = 5  # fewer flats than this do not make a market level
-VERDICTS = {"great": "Great deal", "good": "Good deal", "fair": "Fair price", "pricey": "Pricey", "over": "Overpriced"}
+VERDICTS = {"great": "Very low price", "good": "Low price", "fair": "Fair price", "pricey": "Pricey", "over": "Overpriced"}
 
 
 def page_name(key: str) -> str:
@@ -115,7 +115,7 @@ class Market:
 
 
 def _alternatives(rec: dict, listings: list[dict]) -> list[dict]:
-    """Good deals like this flat (within a room and 15% of the price at most) that score higher, nearby."""
+    """Low-priced flats like this one (within a room and 15% of the price at most) that score higher, nearby."""
     lat, lon, rooms, price = (rec.get(k) for k in ("latitude", "longitude", "rooms", "price"))
     if None in (lat, lon, rooms, price):
         return []

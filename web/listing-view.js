@@ -152,7 +152,7 @@ export function trustLine(l) {
 }
 export function scoreRing(l) {
   if (!isNum(l.score)) return `<span class="score-ring none" title="${t("Not scored")}"><span>–</span></span>`;
-  return `<span class="score-ring" style="--p:${l.score}" title="${t("Deal score {s} / 100", { s: nf1.format(l.score) })}"><span>${nf0.format(l.score)}</span></span>`;
+  return `<span class="score-ring" style="--p:${l.score}" title="${t("Score {s} / 100", { s: nf1.format(l.score) })}"><span>${nf0.format(l.score)}</span></span>`;
 }
 const HOUSE_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
@@ -232,8 +232,8 @@ export function scoreBars(l, weights) {
 export const yieldFacts = (l) =>
   OFFER.buy
     ? [
-        [t("Est. rent / month"), isNum(l.est_rent_month) ? `${l.est_rent_confidence === "low" ? "≈ " : ""}${approx(l.est_rent_month)}` : "–"],
-        [t("Gross yield"), isNum(l.gross_yield_pct) ? `${nf1.format(l.gross_yield_pct)}%` : "–"],
+        [t("Est. rent / month, incl. utilities"), isNum(l.est_rent_month) ? `${l.est_rent_confidence === "low" ? "≈ " : ""}${approx(l.est_rent_month)}` : "–"],
+        [t("Gross yield, incl. utilities"), isNum(l.gross_yield_pct) ? `${nf1.format(l.gross_yield_pct)}%` : "–"],
       ]
     : [];
 
@@ -363,7 +363,8 @@ const CORRECTED = {
 export function sourcesHtml(l) {
   const src = sourcesOf(l);
   const flagged = src.some((s) => s.flag);
-  if (src.length < 2 && !flagged) return "";
+  const note = CORRECTED[l.data_corrected];
+  if (src.length < 2 && !flagged && !note) return "";
   const cheap = cheaperOn(l);
   const rows = src
     .map((s) => {
@@ -374,9 +375,8 @@ export function sourcesHtml(l) {
       return `<li>${name}<span>${isNum(s.price) ? `CHF ${chf(s.price)}` : "–"}${s.basis === "net" ? ` <small class="net">${t("without utilities")}</small>` : ""}${manip}</span></li>`;
     })
     .join("");
-  const note = CORRECTED[l.data_corrected];
   return (
-    `<div class="sh"><span>${src.length > 1 ? t("Listed on {n} portals", { n: src.length }) : t("Ad")}</span></div>` +
+    `<div class="sh"><span>${src.length > 1 ? t("{n} ads for this flat", { n: src.length }) : t("Ad")}</span></div>` +
     `<ul class="sources">${rows}</ul>` +
     (cheap ? `<p class="cheaper">${esc(t("Cheaper on {portal} by CHF {n}", { portal: cheap.portal, n: chf(cheap.saving) }))}${PER}</p>` : "") +
     (note ? `<p class="corrected">${esc(note)}</p>` : "")

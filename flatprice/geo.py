@@ -6,7 +6,9 @@ centre. `approximate_points` finds those fallback pins. They keep their
 coordinates (moving or dropping them did not lower the model's error, Dec 2026),
 but an approximate point does not outrank the ad's own words: it takes the
 municipality its ``locality`` names (`assign_municipality`), and
-`place_conflict` reports a town the title or street names instead.
+`place_conflict` reports a town the title or street names instead. An "exact" point far
+outside the town the ad names is a street matched in the wrong town: `relocate_misplaced`
+moves it.
 
 Data: ``data/geo/ti_municipalities.geojson`` (built by ``scripts/fetch_geo.py``),
 features with properties ``{"bfs": int, "name": str}`` and a foreign member
@@ -346,6 +348,38 @@ def place_conflict(df: pd.DataFrame, path: str | Path = DEFAULT_GEOJSON) -> pd.S
         conflict = len(named) == 1 and not pd.isna(bfs) and int(bfs) not in named
         out.append(name_of.get(next(iter(named))) if conflict else None)
     return pd.Series(out, index=df.index, dtype=object)
+
+
+MISPLACED_KM = 0.5  # closer than this, the ad may just name the town next door
+
+
+def relocate_misplaced(df: pd.DataFrame, path: str | Path = DEFAULT_GEOJSON) -> pd.DataFrame:
+    """Move the points of ads that lie more than MISPLACED_KM outside the one town they name.
+
+    Such a point is another town's street of the same name ("Via Motta" in Lugano for a flat
+    in Massagno). The row goes to the named town: the median of the exactly located ads there
+    (a point inside the town without any), and is marked ``loc_approx``. Expects
+    ``municipality_bfs`` and ``place_conflict``; sets both. Fallback pins stay where they are."""
+    from shapely import distance, points as to_points
+    from shapely.affinity import scale
+
+    _tree, geoms, bfs, names, _by_name, _name_of, _ = _index(str(path))
+    approx = df["loc_approx"].fillna(False).astype(bool)
+    out = df.copy()
+    kx, ky = math.cos(math.radians(46.0)) * 111.32, 110.95
+    for i in df.index[df["place_conflict"].notna() & ~approx & df["latitude"].notna() & df["longitude"].notna()]:
+        at = int(np.flatnonzero(names == df.at[i, "place_conflict"])[0])
+        town = scale(geoms[at], xfact=kx, yfact=ky, origin=(0, 0))
+        if distance(to_points(df.at[i, "longitude"] * kx, df.at[i, "latitude"] * ky), town) <= MISPLACED_KM:
+            continue
+        there = df[~approx & (df["municipality_bfs"] == bfs[at]).fillna(False)]
+        inside = geoms[at].representative_point()
+        out.loc[i, ["latitude", "longitude"]] = (there["latitude"].median(), there["longitude"].median()) \
+            if len(there) else (inside.y, inside.x)
+        out.at[i, "loc_approx"] = True
+        out.at[i, "municipality_bfs"], out.at[i, "municipality"] = int(bfs[at]), names[at]
+        out.at[i, "place_conflict"] = None
+    return out
 
 
 def municipality_shape(name: str, path: str | Path = DEFAULT_GEOJSON):

@@ -217,6 +217,15 @@ export function comparables(card, cls, prop, pool) {
   return [median(logs), used];
 }
 
+/** [sigma, tau2] at a log fair price, from the class's squared error (fair_price.margin and error_split). */
+function rowError(card, mse, log) {
+  const m = card.margin;
+  const eta = m.base + m.fair * (log - m.ref) + m.unstated * (1 - card.ctx.f_utilities_mean);
+  const own = mse * clamp(Math.exp(eta / 2), m.clip) ** 2;
+  const tau2 = m.share * Math.min(own, m.mse_m2);
+  return [Math.sqrt(Math.max(own - tau2, m.floor ** 2)), tau2];
+}
+
 /** Fair price and ranges (estimate.estimate); null when the flat cannot be priced. */
 export function estimate(card, prop, pool = []) {
   if (!card?.classes) return null;
@@ -237,8 +246,9 @@ export function estimate(card, prop, pool = []) {
   }
   const located = isNum(prop.latitude) && isNum(prop.longitude);
   const [compsLog, used] = located ? comparables(card, cls, prop, pool) : [null, []];
-  const sigma = k.sigma;
-  const sPred = Math.sqrt(sigma ** 2 + k.tau2);
+  let { sigma, tau2 } = k;
+  if (card.margin) [sigma, tau2] = rowError(card, sigma ** 2 + tau2, log);
+  const sPred = Math.sqrt(sigma ** 2 + tau2);
   const fair = Math.exp(log);
   const z50 = card.z["50"];
   const z80 = card.z["80"];
@@ -249,7 +259,7 @@ export function estimate(card, prop, pool = []) {
     log,
     hedonic: Math.exp(dot),
     sigma,
-    tau2: k.tau2,
+    tau2,
     sigma_pred: sPred,
     model_range: [fair * Math.exp(-sigma), fair * Math.exp(sigma)],
     range50: [Math.exp(log - z50 * sPred), Math.exp(log + z50 * sPred)],

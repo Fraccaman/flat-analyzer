@@ -312,6 +312,25 @@ def test_a_rent_cut_in_the_ad_itself_beats_an_older_copy():
     assert dedupe(frame({**ad, "first_price": 1900.0}, copy))["price"].tolist() == [2000]
 
 
+def test_copies_on_one_portal_collapse_once_they_share_a_flat_id():
+    a = row("homegate", "1", title="Attico con vista", floor=6, flat_id="f")
+    b = row("homegate", "2", title="Residenza Mirador", street=None, floor=6, flat_id="f", loc_approx=True, lat=46.004)
+    out = dedupe(frame(a, b))
+    assert len(out) == 1 and out.at[0, "dup_rule"] == "copy"
+    assert [s["key"] for s in out.at[0, "sources"]] == ["homegate:1", "homegate:2"]
+    assert len(dedupe(frame(a, {**b, "flat_id": "g"}))) == 2
+    assert len(dedupe(frame(a, {**b, "price": 2050.0}))) == 2
+    assert len(dedupe(frame(a, {**b, "floor": 5}))) == 2
+    assert len(dedupe(frame(a, {**b, "floor": None}))) == 2  # nothing but the size and price in common
+    assert len(dedupe(frame(a, {**b, "loc_approx": False}))) == 2  # two addresses
+
+
+def test_net_rent_of_a_corrected_single_ad_is_marked():
+    out = dedupe(frame(row("homegate", "1", rent=1400.0, price_net=1200.0, price_observed=1200.0,
+                           data_corrected="gross_from_twin")))
+    assert out.at[0, "sources"][0]["basis"] == "net"
+
+
 def test_pipeline_counts_duplicate_once():
     from tests.test_analysis import synthetic
 

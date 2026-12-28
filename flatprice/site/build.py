@@ -46,7 +46,7 @@ LISTING_COLUMNS = [
     "deal_pct_adj", "deal_pct_adj_eff", "deal_z", "cheaper_than", "price_lo", "price_hi", "saving", "saving_adj",
     "verdict",
     # why to trust it or not (see flatprice/analysis/explain.py) and the figures behind it
-    "checks", "pros", "n_checks", "price_basis", "loc_approx", "place_conflict", "rooms_conflict", "n_relists",
+    "checks", "pros", "n_checks", "price_basis", "loc_approx", "place_unknown", "place_conflict", "rooms_conflict", "n_relists",
     "hedonic_price", "comps_price", "comps_spread", "comps_detail", "fair_price_no_size", "fair_price_plain_words",
     "building_n", "building_dev_log",
     # cross-portal duplicates (see flatprice/dedup.py)
@@ -61,7 +61,7 @@ INT_COLUMNS = {"floor", "year_built", "municipality_bfs", "days_on_market", "n_c
 PRECISE_COLUMNS = {"fair_sigma_log": 6, "price_sigma_log": 9, "shrink_k": 9, "deal_z": 4, "cheaper_than": 1,
                    "comps_spread": 4, "building_dev_log": 4, "est_rent_sigma_log": 6, "gross_yield_pct": 4}
 BOOL_COLUMNS = {"is_furnished", "has_balcony", "has_parking", "has_elevator", "pets_allowed", "suspicious", "data_suspect",
-                "scorable", "loc_approx", "rooms_conflict"}
+                "scorable", "loc_approx", "place_unknown", "rooms_conflict"}
 COORD_COLUMNS = {"latitude", "longitude"}
 DEFAULT_TAX_PROFILE = {
     "canton": "TI", "filing": "single", "taxable_income": 120000,

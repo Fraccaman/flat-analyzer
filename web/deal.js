@@ -20,10 +20,11 @@ export const Z_GREAT = 1.2816;
 /** Up to this many open questions count as "few" (explain.py FEW_CHECKS). */
 export const FEW_CHECKS = 1;
 
-/** Ordered best -> worst. */
+/** Ordered best -> worst. The ids are older than the labels: "great" is a very low asking price
+ *  for what the ad says, not a proven bargain. */
 export const VERDICTS = [
-  { id: "great", label: "Great deal", short: "Great", rank: 4 },
-  { id: "good", label: "Good deal", short: "Good", rank: 3 },
+  { id: "great", label: "Very low price", short: "Very low", rank: 4 },
+  { id: "good", label: "Low price", short: "Low", rank: 3 },
   { id: "fair", label: "Fair price", short: "Fair", rank: 2 },
   { id: "pricey", label: "Pricey", short: "Pricey", rank: 1 },
   { id: "over", label: "Overpriced", short: "Over", rank: 0 },

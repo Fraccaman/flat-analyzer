@@ -6,7 +6,7 @@ The website ships the same JSON (see :func:`export_tables`) and a JS mirror
 implements exactly the formula below. Keep the two in sync.
 
 EXACT FORMULA (f = filing: "single" | "married"; I = taxable income;
-W = taxable net wealth; m = municipality multiplier, e.g. 0.77 = 77%)
+W = taxable net wealth; m = municipality multiplier, e.g. 0.80 = 80%)
 
     progressive(x, brackets):
         # brackets: list of [threshold, rate] or [threshold, rate, base],

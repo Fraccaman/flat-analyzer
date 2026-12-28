@@ -51,7 +51,7 @@ export default {
   "same place": "stesso punto",
   "{d} away": "a {d}",
   "Show {n} more": "Mostra altri {n}",
-  "Other good deals nearby": "Altri buoni affari nei dintorni",
+  "Other low prices nearby": "Altri prezzi bassi nei dintorni",
   "Up to one room more or less, up to 5 km away, no more than 15% dearer and with a higher score than this flat.":
     "Fino a un locale in più o in meno, entro 5 km, al massimo il 15% più cari e con un punteggio più alto di questo appartamento.",
   "Open in Google Maps": "Apri in Google Maps",
